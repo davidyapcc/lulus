@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { type LeaveInput, RequestService } from "../src/core/requests.ts";
+import { type Decision, type LeaveInput, RequestService } from "../src/core/requests.ts";
 import {
   addCompany,
   openTestDb,
@@ -97,7 +97,17 @@ describe("dates", () => {
     });
   });
 
+  it("refuses leave that overlaps an approved request", async () => {
+    const approved = await submit(THREE_DAYS);
+    await service.decide(company.mei, approved.id, 2, { outcome: "approve" });
+    const draft = await service.draftLeave(company.aina, { ...THREE_DAYS, leaveType: "sick" });
+    await expect(service.submit(company.aina, draft.id, 1)).rejects.toMatchObject({
+      code: "overlapping_leave",
+    });
+  });
+
   it.each([
+    ["an unknown leave type", { leaveType: "unpaid" }, /leave type/],
     ["an end before the start", { endDate: "2027-01-03" }, /before the start/],
     ["two calendar years", { startDate: "2026-12-30" }, /new year/],
     ["annual leave in the past", { startDate: "2026-12-21", endDate: "2026-12-21" }, /in the past/],
@@ -164,6 +174,18 @@ describe("requests", () => {
     await expect(
       service.decide(company.mei, request.id, 2, { outcome: "reject", reason: "  " }),
     ).rejects.toMatchObject({ code: "invalid_input" });
+  });
+
+  it("refuses an outcome that is neither approve nor reject", async () => {
+    const request = await submit(THREE_DAYS);
+    const typo = { outcome: "approved", reason: "Looks good" } as unknown as Decision;
+    await expect(service.decide(company.mei, request.id, 2, typo)).rejects.toMatchObject({
+      code: "invalid_input",
+    });
+    expect(await service.get(company.aina, request.id)).toMatchObject({
+      status: "submitted",
+      version: 2,
+    });
   });
 
   it("uses the real clock by default", async () => {

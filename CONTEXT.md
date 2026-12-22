@@ -7,7 +7,7 @@ One ask for leave, from draft to decision. Expense claims will be a second kind.
 _Avoid_: application, ticket, form
 
 **Draft**:
-A request only its owner can see. It holds no leave days.
+A request only its owner can see, along with what it said before it was submitted. It holds no leave days.
 
 **Submit**:
 Send a draft to the managers. Its days are held from then on.

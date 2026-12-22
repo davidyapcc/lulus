@@ -192,7 +192,7 @@ describe("rule 4: a request is decided once", () => {
   });
 });
 
-describe("rule 6: every change is logged", () => {
+describe("rule 5: every change is logged", () => {
   it("records who did what, through which channel, and what the request said", async () => {
     const { aina, ainaAgent, mei } = company;
     const draft = await service.draftLeave(ainaAgent, THREE_DAYS);
@@ -200,7 +200,7 @@ describe("rule 6: every change is logged", () => {
     await service.submit(aina, draft.id, 2);
     await service.decide(mei, draft.id, 3, { outcome: "reject", reason: " Stocktake week " });
 
-    const history = await service.history(mei, draft.id);
+    const history = await service.history(aina, draft.id);
     expect(
       history.map((e) => [e.action, e.actorName, e.channel, e.fromStatus, e.toStatus, e.reason]),
     ).toEqual([
@@ -213,9 +213,39 @@ describe("rule 6: every change is logged", () => {
     expect(history[0]?.snapshot).toEqual({ ...THREE_DAYS, days: 3 });
     // The note wasn't edited, so it's still labelled as the agent's.
     expect(await service.get(aina, draft.id)).toMatchObject({ noteChannel: "agent" });
+    // Once a person rewrites it, it's theirs.
+    const rewritten = await service.editLeave(aina, draft.id, 4, { ...THREE_DAYS, note: "Moved" });
+    expect(rewritten).toMatchObject({ note: "Moved", noteChannel: "browser" });
   });
 
-  it("can't be changed or deleted", async () => {
+  it("shows a manager what was submitted, not the drafts before it", async () => {
+    const { aina, mei } = company;
+    const draft = await service.draftLeave(aina, { ...THREE_DAYS, note: "Interview elsewhere" });
+    await service.editLeave(aina, draft.id, 1, { ...THREE_DAYS, note: "Personal" });
+    await service.submit(aina, draft.id, 2);
+    await service.withdraw(aina, draft.id, 3);
+    await service.submit(aina, draft.id, 4);
+
+    const seen = await service.history(mei, draft.id);
+    expect(seen.map((e) => [e.version, e.action, e.snapshot.note])).toEqual([
+      [3, "submit", "Personal"],
+      [5, "submit", "Personal"],
+    ]);
+    expect(await service.history(aina, draft.id)).toHaveLength(5);
+  });
+
+  it("is closed to a colleague, an agent with a manager's token and another company", async () => {
+    const request = await submitted();
+    const other = await addCompany(testDb.db);
+    const meiAgent: Actor = { ...company.mei, channel: "agent" };
+    for (const actor of [company.bala, meiAgent, other.mei]) {
+      await expect(service.history(actor, request.id)).rejects.toMatchObject({
+        code: "not_found",
+      });
+    }
+  });
+
+  it("can't be changed, deleted or replaced", async () => {
     const { id } = await service.draftLeave(company.aina, THREE_DAYS);
     const { db } = testDb;
     await expect(
@@ -224,6 +254,27 @@ describe("rule 6: every change is logged", () => {
     await expect(
       db.prepare("DELETE FROM audit_events WHERE request_id = ?").bind(id).run(),
     ).rejects.toThrow(/cannot be deleted/);
+    // INSERT OR REPLACE removes the old row without running the delete trigger.
+    const replace = db
+      .prepare(
+        `INSERT OR REPLACE INTO audit_events
+         SELECT id, request_id, version, actor_id, channel, action, from_status, to_status, 'x',
+           snapshot, at
+         FROM audit_events WHERE request_id = ?`,
+      )
+      .bind(id);
+    await expect(replace.run()).rejects.toThrow(/cannot be replaced/);
+    // Nor can a row be swapped by its row number, because the table has none.
+    const byRowid = db
+      .prepare(
+        `INSERT OR REPLACE INTO audit_events (rowid, id, request_id, version, actor_id, channel,
+           action, to_status, snapshot, at)
+         SELECT rowid, 'swapped', request_id, 99, actor_id, channel, action, to_status, snapshot, at
+         FROM audit_events WHERE request_id = ?`,
+      )
+      .bind(id);
+    await expect(byRowid.run()).rejects.toThrow(/rowid/);
+    expect(await service.history(company.aina, id)).toMatchObject([{ version: 1, reason: null }]);
   });
 
   it("can be cleared for a demo sandbox", async () => {

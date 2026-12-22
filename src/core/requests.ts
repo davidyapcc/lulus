@@ -3,7 +3,7 @@
 import type { D1Database, D1PreparedStatement } from "@cloudflare/workers-types";
 import { malaysiaDateOf, parseDate, workingDays, yearOf } from "./dates.ts";
 import { RequestError } from "./errors.ts";
-import { entitledDays, type LeaveType } from "./leave-policy.ts";
+import { entitledDays, LEAVE_TYPES, type LeaveType } from "./leave-policy.ts";
 import { parseNote } from "./note.ts";
 
 /** How a change arrived: through an agent's MCP token, or from a person signed in to the web app. */
@@ -179,14 +179,18 @@ export class RequestService {
     throw new RequestError("not_found", "There is no request with that ID.");
   }
 
+  /** The request's log. Its owner gets all of it. A manager gets only what #canReview would show. */
   async history(actor: Actor, id: string): Promise<AuditEvent[]> {
-    await this.get(actor, id);
+    const request = await this.get(actor, id);
+    // A draft is its owner's alone, and that covers what it said before it was submitted.
+    const isOwner = request.employeeId === actor.employeeId;
+    const visible = isOwner ? "" : "AND a.to_status NOT IN ('draft', 'discarded')";
     const { results } = await this.#db
       .prepare(
         `SELECT a.version, a.action, a.actor_id AS actorId, e.name AS actorName, a.channel,
            a.from_status AS fromStatus, a.to_status AS toStatus, a.reason, a.snapshot, a.at
          FROM audit_events a JOIN employees e ON e.id = a.actor_id
-         WHERE a.request_id = ? ORDER BY a.version`,
+         WHERE a.request_id = ? ${visible} ORDER BY a.version`,
       )
       .bind(id)
       .all<Omit<AuditEvent, "snapshot"> & { snapshot: string }>();
@@ -290,6 +294,10 @@ export class RequestService {
         toStatus: "approved",
         decidedBy: actor.employeeId,
       });
+    }
+    // Checked by name, so a value that is neither can't be saved as a rejection.
+    if (decision.outcome !== "reject") {
+      throw new RequestError("invalid_input", 'The outcome must be "approve" or "reject".');
     }
     const reason = parseNote(decision.reason, "The reason");
     if (reason === "") {
@@ -400,6 +408,12 @@ export class RequestService {
 
   /** Checks leave dates and works out the working days. The caller never supplies the day count. */
   #parseLeave(employee: Employee, input: LeaveInput): LeaveContent {
+    if (!LEAVE_TYPES.includes(input.leaveType)) {
+      throw new RequestError(
+        "invalid_input",
+        `The leave type must be one of: ${LEAVE_TYPES.join(", ")}.`,
+      );
+    }
     const startDate = parseDate(input.startDate, "The start date");
     const endDate = parseDate(input.endDate, "The end date");
     const today = malaysiaDateOf(this.#now());

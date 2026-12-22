@@ -72,13 +72,25 @@ CREATE TABLE audit_events (
   UNIQUE (request_id, version),
   -- An agent can only draft and discard.
   CHECK (channel = 'browser' OR action IN ('draft', 'discard'))
-) STRICT;
+-- No hidden row number, so the two keys above are the only way to name a row.
+) STRICT, WITHOUT ROWID;
 
 -- The log is append-only. Deleting is allowed only to clear away a demo sandbox.
 CREATE TRIGGER audit_events_no_update
 BEFORE UPDATE ON audit_events
 BEGIN
   SELECT RAISE(ABORT, 'audit events cannot be changed');
+END;
+
+-- INSERT OR REPLACE removes the old row without running the delete trigger, so it's refused here.
+CREATE TRIGGER audit_events_no_replace
+BEFORE INSERT ON audit_events
+WHEN EXISTS (
+  SELECT 1 FROM audit_events
+  WHERE id = NEW.id OR (request_id = NEW.request_id AND version = NEW.version)
+)
+BEGIN
+  SELECT RAISE(ABORT, 'audit events cannot be replaced');
 END;
 
 CREATE TRIGGER audit_events_no_delete
