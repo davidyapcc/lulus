@@ -87,6 +87,12 @@ interface Change {
 
 type LeaveContent = Required<LeaveInput> & { readonly days: number };
 
+/**
+ * A new draft is refused once a person has this many. A draft holds no days, so nothing else would
+ * stop an agent stuck in a loop from piling them up.
+ */
+export const MAX_DRAFTS = 50;
+
 const SELECT_REQUEST = `
   SELECT r.id, r.employee_id AS employeeId, e.name AS employeeName, r.status, r.version,
     d.leave_type AS leaveType, d.start_date AS startDate, d.end_date AS endDate, d.days,
@@ -200,6 +206,18 @@ export class RequestService {
   /** Saves a draft. This and discarding one are the only changes an agent can make. */
   async draftLeave(actor: Actor, input: LeaveInput): Promise<LeaveRequest> {
     const content = this.#parseLeave(await this.#employee(actor), input);
+    // shortcut: counted before the write, so drafts saved at the same moment can pass the cap by a
+    // few. Move the count into the INSERT if the cap ever has to be exact.
+    const drafts = await this.#db
+      .prepare("SELECT count(*) AS drafts FROM requests WHERE employee_id = ? AND status = 'draft'")
+      .bind(actor.employeeId)
+      .first<number>("drafts");
+    if ((drafts as number) >= MAX_DRAFTS) {
+      throw new RequestError(
+        "too_many_drafts",
+        `You already have ${MAX_DRAFTS} drafts. Discard some before saving another.`,
+      );
+    }
     const id = crypto.randomUUID();
     const eventId = crypto.randomUUID();
     const at = this.#now().toISOString();

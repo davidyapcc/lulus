@@ -1,0 +1,6 @@
+// The Worker again, with the Workers runtime's types instead of Node's.
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "types": ["@cloudflare/workers-types"] },
+  "include": ["src/worker.ts"]
+}

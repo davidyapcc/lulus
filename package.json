@@ -14,7 +14,11 @@
     "node": ">=24"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "dev": "wrangler dev",
+    "db:migrate": "wrangler d1 migrations apply lulus --local",
+    "db:seed": "node scripts/seed-local.ts",
+    "build": "wrangler deploy --dry-run",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.worker.json",
     "lint": "biome check .",
     "format": "biome check --write .",
     "test": "vitest run",
@@ -25,10 +29,16 @@
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",
     "@cloudflare/workers-types": "^5.20261217.1",
+    "@modelcontextprotocol/client": "^2.6.0",
     "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "^5.1.2",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2",
     "wrangler": "^4.176.0"
+  },
+  "dependencies": {
+    "@cloudflare/workers-oauth-provider": "^1.5.0",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "zod": "^4.6.7"
   }
 }
