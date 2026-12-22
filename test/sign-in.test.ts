@@ -202,6 +202,15 @@ describe("the Worker", () => {
     expect(limit.mock.calls).toEqual([[{ key: "203.0.113.7" }], [{ key: "unknown" }]]);
   });
 
+  it("sends plain http to https, except on this machine", async () => {
+    const response = await fetch("http://lulus.example/mcp?from=http", { method: "POST" });
+    expect(response.status).toBe(308);
+    expect(response.headers.get("location")).toBe("https://lulus.example/mcp?from=http");
+    for (const local of ["localhost:8787", "127.0.0.1:8787", "[::1]:8787"]) {
+      expect((await fetch(`http://${local}/mcp`, { method: "POST" })).status).toBe(401);
+    }
+  });
+
   it("answers 405 and 404 for what it doesn't serve", async () => {
     expect((await fetch(`${ORIGIN}/callback`, { method: "POST" })).status).toBe(405);
     expect((await fetch(`${ORIGIN}/approve`)).status).toBe(404);

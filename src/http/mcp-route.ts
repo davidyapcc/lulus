@@ -1,10 +1,10 @@
 import { insufficientScope, type OAuthResourceAuth } from "@cloudflare/workers-oauth-provider";
-import type { D1Database } from "@cloudflare/workers-types";
+import type { D1Database, RateLimit } from "@cloudflare/workers-types";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { employeeForGithub } from "../core/accounts.ts";
 import { RequestService } from "../core/requests.ts";
 import { createServer } from "../mcp/server.ts";
-import { type RateLimiter, tooManyRequests } from "./rate-limit.ts";
+import { tooManyRequests } from "./rate-limit.ts";
 import { SCOPE } from "./scope.ts";
 import type { TokenProps } from "./sign-in.ts";
 
@@ -20,7 +20,7 @@ export interface VerifiedToken {
 export async function serveMcp(
   request: Request,
   { auth, props }: VerifiedToken,
-  { db, rateLimiter }: { readonly db: D1Database; readonly rateLimiter: RateLimiter },
+  { db, rateLimiter }: { readonly db: D1Database; readonly rateLimiter: RateLimit },
 ): Promise<Response> {
   // The library checks that a token is valid, not what it was approved for.
   if (!auth.scope.includes(SCOPE)) return insufficientScope(auth, [SCOPE]);

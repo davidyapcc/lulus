@@ -155,11 +155,13 @@ describe("list_my_requests", () => {
 
   it("caps a long list and says how many there are", async () => {
     const service = serviceAt(test.db);
-    const total = MAX_LISTED + 1;
-    for (let i = 0; i < total; i += 1) await service.draftLeave(company.aina, THREE_DAYS);
+    // One is submitted first, because a person can't keep more drafts than a list shows.
+    const first = await service.draftLeave(company.aina, THREE_DAYS);
+    await service.submit(company.aina, first.id, first.version);
+    for (let i = 0; i < MAX_LISTED; i += 1) await service.draftLeave(company.aina, THREE_DAYS);
     const { output } = await call("list_my_requests");
     expect(output.requests).toHaveLength(MAX_LISTED);
-    expect(output.total).toBe(total);
+    expect(output.total).toBe(MAX_LISTED + 1);
   });
 });
 
@@ -188,10 +190,12 @@ describe("discard_draft", () => {
 });
 
 describe("access", () => {
+  const message = (rpc: object, id = 1) => ({ jsonrpc: "2.0", id, ...rpc });
+  /** Sends one message, or several as a batch in one request. */
   const send = (
     token?: string,
     overrides: Partial<Env> = {},
-    rpc: object = { method: "tools/list" },
+    rpc: object | object[] = { method: "tools/list" },
   ) =>
     workerFetch(testEnv(test, overrides))(`${ORIGIN}/mcp`, {
       method: "POST",
@@ -200,7 +204,9 @@ describe("access", () => {
         accept: "application/json, text/event-stream",
         ...(token ? { authorization: `Bearer ${token}` } : {}),
       },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, ...rpc }),
+      body: JSON.stringify(
+        Array.isArray(rpc) ? rpc.map((each, i) => message(each, i + 1)) : message(rpc),
+      ),
     });
 
   it("needs a token", async () => {
@@ -234,6 +240,16 @@ describe("access", () => {
     expect(response.status).toBe(429);
     expect(response.headers.get("retry-after")).toBe("60");
     expect(limit).toHaveBeenCalledWith({ key: `github-${githubId}` });
+  });
+
+  it("answers only the first tool call in a request, so the limit counts calls", async () => {
+    const draft = {
+      method: "tools/call",
+      params: { name: "draft_leave_request", arguments: THREE_DAYS },
+    };
+    const response = await send(accessToken, {}, [draft, draft]);
+    expect(await response.text()).toContain("one tool call");
+    expect(await serviceAt(test.db).listOwn(company.aina)).toHaveLength(1);
   });
 
   it("doesn't show the agent the details of a fault", async () => {

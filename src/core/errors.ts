@@ -5,6 +5,7 @@ export type RequestErrorCode =
   | "manager_only"
   | "own_request"
   | "wrong_status"
+  | "too_many_drafts"
   | "stale_version"
   | "overlapping_leave"
   | "insufficient_balance";

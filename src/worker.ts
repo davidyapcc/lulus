@@ -1,8 +1,13 @@
 import OAuthProvider, { type OAuthHelpers } from "@cloudflare/workers-oauth-provider";
-import type { D1Database, ExecutionContext, KVNamespace } from "@cloudflare/workers-types";
+import type {
+  D1Database,
+  ExecutionContext,
+  KVNamespace,
+  RateLimit,
+} from "@cloudflare/workers-types";
 import { employeeForGithub } from "./core/accounts.ts";
 import { MCP_PATH, serveMcp, type VerifiedToken } from "./http/mcp-route.ts";
-import { type RateLimiter, tooManyRequests } from "./http/rate-limit.ts";
+import { tooManyRequests } from "./http/rate-limit.ts";
 import { SCOPE } from "./http/scope.ts";
 import { AUTHORIZE_PATH, signInPages } from "./http/sign-in.ts";
 
@@ -12,14 +17,17 @@ export interface Env {
   /** OAuth clients, grants and tokens. The library stores tokens hashed. */
   readonly OAUTH_KV: KVNamespace;
   /** Per signed-in person. */
-  readonly MCP_LIMITER: RateLimiter;
+  readonly MCP_LIMITER: RateLimit;
   /** Per IP address. */
-  readonly SIGN_IN_LIMITER: RateLimiter;
+  readonly SIGN_IN_LIMITER: RateLimit;
   readonly GITHUB_CLIENT_ID?: string;
   readonly GITHUB_CLIENT_SECRET?: string;
 }
 
 const REGISTER_PATH = "/oauth/register";
+
+/** Hosts where the OAuth library accepts plain http, so that `wrangler dev` works. */
+const LOOPBACK_HOST_RE = /^(localhost|127(\.\d+){3}|\[::1\])$/;
 
 /** Requests that store something before anyone has signed in. */
 const ANONYMOUS_WRITES: ReadonlySet<string> = new Set([
@@ -75,7 +83,11 @@ function createProvider(origin: string): OAuthProvider<Env> {
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    const { origin, pathname } = new URL(request.url);
+    const { protocol, host, hostname, origin, pathname, search } = new URL(request.url);
+    // Anywhere else the OAuth library refuses plain http, and throws.
+    if (protocol === "http:" && !LOOPBACK_HOST_RE.test(hostname)) {
+      return Response.redirect(`https://${host}${pathname}${search}`, 308);
+    }
     if (ANONYMOUS_WRITES.has(`${request.method} ${pathname}`)) {
       const ip = request.headers.get("cf-connecting-ip") ?? "unknown";
       const { success } = await env.SIGN_IN_LIMITER.limit({ key: ip });

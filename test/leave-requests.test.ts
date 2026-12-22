@@ -1,5 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { type Decision, type LeaveInput, RequestService } from "../src/core/requests.ts";
+import {
+  type Decision,
+  type LeaveInput,
+  MAX_DRAFTS,
+  RequestService,
+} from "../src/core/requests.ts";
 import {
   addCompany,
   openTestDb,
@@ -186,6 +191,17 @@ describe("requests", () => {
       status: "submitted",
       version: 2,
     });
+  });
+
+  it("refuses a new draft once a person has too many, until one is discarded", async () => {
+    const { aina } = company;
+    const first = await service.draftLeave(aina, THREE_DAYS);
+    for (let i = 1; i < MAX_DRAFTS; i += 1) await service.draftLeave(aina, THREE_DAYS);
+    await expect(service.draftLeave(aina, THREE_DAYS)).rejects.toMatchObject({
+      code: "too_many_drafts",
+    });
+    await service.discard(aina, first.id, first.version);
+    expect(await service.draftLeave(aina, THREE_DAYS)).toMatchObject({ status: "draft" });
   });
 
   it("uses the real clock by default", async () => {

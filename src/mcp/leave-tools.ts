@@ -51,6 +51,16 @@ const request = z.object({
  */
 export function registerLeaveTools(server: McpServer, context: LeaveToolsContext): void {
   const { service, actor, origin, now } = context;
+  // The rate limit counts requests, and this server is built for one request. A batch of calls sent
+  // as one request would get past the limit, so only its first call is answered.
+  let hasAnswered = false;
+  const answer: typeof respond = async (call) => {
+    if (hasAnswered) {
+      return toolError("Send only one tool call in each request. Send this one again by itself.");
+    }
+    hasAnswered = true;
+    return respond(call);
+  };
   const describe = (r: LeaveRequest): z.infer<typeof request> => ({
     id: r.id,
     version: r.version,
@@ -198,7 +208,7 @@ export function registerLeaveTools(server: McpServer, context: LeaveToolsContext
  * Turns a service call into a tool result. A refused request becomes an error the agent can read
  * and act on. Anything else is a fault: it's logged, and the agent isn't shown its details.
  */
-async function answer<T extends Record<string, unknown>>(
+async function respond<T extends Record<string, unknown>>(
   call: () => Promise<T>,
 ): Promise<CallToolResult> {
   try {

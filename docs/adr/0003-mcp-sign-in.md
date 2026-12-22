@@ -14,7 +14,8 @@ The approval boundary (ADR 0001) depends on knowing who is behind an MCP call, a
 - **There is one scope, `leave:draft`.** Whatever a client asks for, that is what it's granted. No scope exists for submitting or deciding.
 - **Every client needs consent before GitHub.** GitHub knows only Lulus, so it would sign a person in to any MCP client without asking again. The consent page names the client and where access will be sent, and says that it can't submit or approve.
 - **A tool refuses arguments it doesn't know.** An agent that sends `status` or `employeeId` gets an error, not a draft that quietly ignored it.
-- **Two rate limits:** per person on `/mcp`, and per IP address on the two requests that write to storage before anyone has signed in.
+- **Two rate limits:** per person on `/mcp`, and per IP address on the two requests that write to storage before anyone has signed in. The first counts requests, so a request that carries a batch of tool calls gets only its first one answered.
+- **Plain `http` is sent to `https`,** except on the machine itself, where `wrangler dev` runs.
 
 ## Consequences
 
