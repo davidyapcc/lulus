@@ -1,0 +1,4 @@
+# From a GitHub OAuth App whose callback URL is http://localhost:8787/callback
+# (GitHub > Settings > Developer settings > OAuth Apps). Copy this file to .dev.vars.
+GITHUB_CLIENT_ID=
+GITHUB_CLIENT_SECRET=

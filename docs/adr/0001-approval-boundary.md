@@ -6,7 +6,7 @@ An agent that can call an "approve" tool can be talked into calling it, by a use
 
 ## Decisions
 
-- **An agent can save a draft and discard a draft, nothing else.** Editing, submitting, withdrawing and deciding need the `browser` channel. The MCP server will have no tools for them, and `RequestService` refuses them for an `agent` actor in case one is ever added.
+- **An agent can save a draft and discard a draft, nothing else.** Editing, submitting, withdrawing and deciding need the `browser` channel. The MCP server has no tools for them, and `RequestService` refuses them for an `agent` actor in case one is ever added.
 - **The channel comes from the credential.** An MCP access token always makes an `agent` actor, and a browser session makes a `browser` one. Neither is read from a tool argument or a request body.
 - **One service holds the rules.** The MCP server and the web API both call `RequestService`. Neither writes to the tables itself.
 - **Every write names the version it was based on.** The version is checked in the `UPDATE` itself, so a decision on a request that has since been withdrawn, edited or decided changes nothing and says so.

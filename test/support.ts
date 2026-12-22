@@ -1,7 +1,7 @@
 // A real local D1 (workerd's SQLite) with the migrations applied, plus a small made-up company.
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import type { D1Database } from "@cloudflare/workers-types";
+import type { D1Database, KVNamespace } from "@cloudflare/workers-types";
 import { getPlatformProxy, unstable_splitSqlQuery as splitSql } from "wrangler";
 import { type Actor, type LeaveInput, RequestService } from "../src/core/requests.ts";
 
@@ -12,11 +12,12 @@ export const NOW = new Date("2026-12-22T02:00:00Z");
 
 export interface TestDb {
   readonly db: D1Database;
+  readonly kv: KVNamespace;
   readonly dispose: () => Promise<void>;
 }
 
 export async function openTestDb(): Promise<TestDb> {
-  const proxy = await getPlatformProxy<{ DB: D1Database }>({
+  const proxy = await getPlatformProxy<{ DB: D1Database; OAUTH_KV: KVNamespace }>({
     configPath: fileURLToPath(new URL("../wrangler.jsonc", import.meta.url)),
     // In memory, so every test file starts empty.
     persist: false,
@@ -27,7 +28,7 @@ export async function openTestDb(): Promise<TestDb> {
     const statements = splitSql(readFileSync(new URL(file, MIGRATIONS_DIR), "utf8"));
     await db.batch(statements.map((statement) => db.prepare(statement)));
   }
-  return { db, dispose: () => proxy.dispose() };
+  return { db, kv: proxy.env.OAUTH_KV, dispose: () => proxy.dispose() };
 }
 
 export interface TestCompany {
@@ -88,6 +89,16 @@ export const THREE_DAYS: LeaveInput = {
   endDate: "2027-01-06",
   note: "Family trip",
 };
+
+/** Lets a GitHub account sign in as an employee. Returns the account's new made-up ID. */
+export async function linkGithub(db: D1Database, { employeeId }: Actor): Promise<number> {
+  const githubId = crypto.getRandomValues(new Uint32Array(1))[0] as number;
+  await db
+    .prepare("UPDATE employees SET github_id = ? WHERE id = ?")
+    .bind(githubId, employeeId)
+    .run();
+  return githubId;
+}
 
 export function serviceAt(db: D1Database, now: Date = NOW): RequestService {
   return new RequestService(db, () => now);
