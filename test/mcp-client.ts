@@ -21,6 +21,7 @@ export function testEnv({ db, kv }: TestDb, overrides: Partial<Env> = {}): Env {
   return {
     DB: db,
     OAUTH_KV: kv,
+    ASSETS: { fetch: async () => new Response("the web app") },
     MCP_LIMITER: allowAll,
     SIGN_IN_LIMITER: allowAll,
     GITHUB_CLIENT_ID: "github-app",
@@ -57,10 +58,12 @@ export function fakeGithub(user: unknown, token: unknown = { access_token: "gho_
 /** A person's browser: keeps cookies, and doesn't follow redirects, so a test can look at each. */
 export class Browser {
   readonly #fetch: WorkerFetch;
-  readonly #cookies = new Map<string, string>();
+  readonly #cookies: Map<string, string>;
 
-  constructor(fetch: WorkerFetch) {
+  /** Pass another browser to start with a copy of its cookies. */
+  constructor(fetch: WorkerFetch, copyOf?: Browser) {
     this.#fetch = fetch;
+    this.#cookies = new Map(copyOf ? copyOf.#cookies : []);
   }
 
   async open(url: string | URL, init: RequestInit = {}): Promise<Response> {

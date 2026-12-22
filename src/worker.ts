@@ -6,14 +6,20 @@ import type {
   RateLimit,
 } from "@cloudflare/workers-types";
 import { employeeForGithub } from "./core/accounts.ts";
+import { AUTHORIZE_PATH, agentSignIn, CALLBACK_PATH } from "./http/agent-sign-in.ts";
+import { API_PREFIX, api } from "./http/api.ts";
+import { BROWSER_CALLBACK_PATH, browserSignIn, LOGIN_PATH } from "./http/browser-sign-in.ts";
+import type { GithubApp } from "./http/github.ts";
 import { MCP_PATH, serveMcp, type VerifiedToken } from "./http/mcp-route.ts";
+import { errorPage } from "./http/pages.ts";
 import { tooManyRequests } from "./http/rate-limit.ts";
 import { SCOPE } from "./http/scope.ts";
-import { AUTHORIZE_PATH, signInPages } from "./http/sign-in.ts";
 
 /** Bindings from wrangler.jsonc, and the Worker's secrets. */
 export interface Env {
   readonly DB: D1Database;
+  /** The web app's built files. Any path that isn't a file gets its index.html. */
+  readonly ASSETS: { fetch(request: Request): Promise<Response> };
   /** OAuth clients, grants and tokens. The library stores tokens hashed. */
   readonly OAUTH_KV: KVNamespace;
   /** Per signed-in person. */
@@ -34,6 +40,17 @@ const ANONYMOUS_WRITES: ReadonlySet<string> = new Set([
   `GET ${AUTHORIZE_PATH}`,
   `POST ${REGISTER_PATH}`,
 ]);
+
+/** Everything that needs the GitHub OAuth App. */
+const SIGN_IN_PATHS: ReadonlySet<string> = new Set([
+  AUTHORIZE_PATH,
+  CALLBACK_PATH,
+  LOGIN_PATH,
+  BROWSER_CALLBACK_PATH,
+]);
+
+/** Paths for programs. An unknown one must be a 404: a web page there would confuse an MCP client. */
+const MACHINE_PATH_RE = /^\/(oauth|\.well-known)\//;
 
 /** One per origin, because tokens are issued for the address the Worker was reached at. */
 const providers = new Map<string, OAuthProvider<Env>>();
@@ -56,15 +73,12 @@ function createProvider(origin: string): OAuthProvider<Env> {
     },
     defaultHandler: {
       async fetch(request: Request, env: Env) {
-        // The library adds its helpers to the bindings it passes on.
-        const { OAUTH_PROVIDER: oauth } = env as Env & { OAUTH_PROVIDER: OAuthHelpers };
-        const page = await signInPages(request, {
-          oauth,
-          githubClientId: env.GITHUB_CLIENT_ID,
-          githubClientSecret: env.GITHUB_CLIENT_SECRET,
-          isEmployee: async (githubId) => (await employeeForGithub(env.DB, githubId)) !== null,
-        });
-        return page ?? Response.json({ error: "Not found." }, { status: 404 });
+        const { pathname } = new URL(request.url);
+        if (SIGN_IN_PATHS.has(pathname)) return signIn(request, env);
+        if (MACHINE_PATH_RE.test(pathname)) {
+          return Response.json({ error: "Not found." }, { status: 404 });
+        }
+        return env.ASSETS.fetch(request);
       },
     },
     authorizeEndpoint: AUTHORIZE_PATH,
@@ -81,6 +95,22 @@ function createProvider(origin: string): OAuthProvider<Env> {
   });
 }
 
+async function signIn(request: Request, env: Env): Promise<Response> {
+  const { DB: db, GITHUB_CLIENT_ID: clientId, GITHUB_CLIENT_SECRET: clientSecret } = env;
+  if (!clientId || !clientSecret) {
+    return errorPage("Sign-in isn't set up on this server yet.", 503);
+  }
+  const github: GithubApp = { clientId, clientSecret };
+  // The library adds its helpers to the bindings it passes on.
+  const { OAUTH_PROVIDER: oauth } = env as Env & { OAUTH_PROVIDER: OAuthHelpers };
+  const isEmployee = async (githubId: number) => (await employeeForGithub(db, githubId)) !== null;
+  return (
+    (await browserSignIn(request, { db, github })) ??
+    (await agentSignIn(request, { oauth, github, isEmployee })) ??
+    errorPage("That isn't something this page does.", 405)
+  );
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const { protocol, host, hostname, origin, pathname, search } = new URL(request.url);
@@ -88,6 +118,7 @@ export default {
     if (protocol === "http:" && !LOOPBACK_HOST_RE.test(hostname)) {
       return Response.redirect(`https://${host}${pathname}${search}`, 308);
     }
+    if (pathname.startsWith(API_PREFIX)) return api.fetch(request, env);
     if (ANONYMOUS_WRITES.has(`${request.method} ${pathname}`)) {
       const ip = request.headers.get("cf-connecting-ip") ?? "unknown";
       const { success } = await env.SIGN_IN_LIMITER.limit({ key: ip });

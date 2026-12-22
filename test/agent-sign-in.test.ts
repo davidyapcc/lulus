@@ -186,9 +186,9 @@ describe("GitHub sign-in", () => {
 });
 
 describe("the Worker", () => {
-  it("says so when GitHub sign-in isn't set up", async () => {
+  it.each(["/authorize", "/login"])("says so when GitHub isn't set up, at %s", async (path) => {
     const { GITHUB_CLIENT_SECRET, ...env } = testEnv(test);
-    const response = await workerFetch(env)(`${ORIGIN}/authorize`);
+    const response = await workerFetch(env)(`${ORIGIN}${path}`);
     expect(response.status).toBe(503);
   });
 
@@ -211,9 +211,15 @@ describe("the Worker", () => {
     }
   });
 
-  it("answers 405 and 404 for what it doesn't serve", async () => {
+  it("serves the web app at any path that isn't for a program", async () => {
+    expect(await (await fetch(`${ORIGIN}/requests/some-id`)).text()).toBe("the web app");
+    expect((await fetch(`${ORIGIN}/.well-known/openid-configuration`)).status).toBe(404);
+    expect((await fetch(`${ORIGIN}/oauth/unknown`)).status).toBe(404);
+  });
+
+  it("answers 405 to a method a sign-in page doesn't have", async () => {
     expect((await fetch(`${ORIGIN}/callback`, { method: "POST" })).status).toBe(405);
-    expect((await fetch(`${ORIGIN}/approve`)).status).toBe(404);
+    expect((await fetch(`${ORIGIN}/login`, { method: "POST" })).status).toBe(405);
   });
 
   it("lets a storage fault surface", async () => {

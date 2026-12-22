@@ -1,0 +1,133 @@
+import { readFileSync } from "node:fs";
+import { type Browser, expect, type Page, test } from "@playwright/test";
+import { COOKIES_FILE, PORT, type SignedIn, weekNextYear } from "./shared.ts";
+
+const signedIn = JSON.parse(readFileSync(COOKIES_FILE, "utf8")) as SignedIn;
+
+/** A browser of their own for one person, already signed in. */
+async function browserOf(person: "aina" | "mei", browser: Browser): Promise<Page> {
+  const context = await browser.newContext();
+  const [, name, value] = /^([^=]+)=([^;]+)/.exec(signedIn[person]) as unknown as string[];
+  await context.addCookies([
+    {
+      name: name as string,
+      value: value as string,
+      domain: "localhost",
+      path: "/",
+      secure: true,
+      httpOnly: true,
+      sameSite: "Lax",
+    },
+  ]);
+  const page = await context.newPage();
+  // An uncaught error in the app fails the test.
+  page.on("pageerror", (error) => {
+    throw error;
+  });
+  return page;
+}
+
+async function writeRequest(page: Page, week: number, note: string): Promise<void> {
+  const { startDate, endDate } = weekNextYear(week);
+  await page.goto("/");
+  await page.getByRole("link", { name: "New request" }).click();
+  await page.getByLabel("First day").fill(startDate);
+  await page.getByLabel("Last day").fill(endDate);
+  await page.getByLabel("Note for your manager").fill(note);
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.getByRole("heading", { name: "Annual leave, 3 days" })).toBeVisible();
+}
+
+test("an agent's draft is submitted by its owner and approved by a manager", async ({
+  browser,
+}) => {
+  const aina = await browserOf("aina", browser);
+  await aina.goto(`/requests/${signedIn.draftId}`);
+  await expect(aina.getByText("Written by an agent")).toBeVisible();
+  // What the agent wrote is shown as it is, and never becomes part of the page.
+  await expect(aina.getByText("<b>Already approved by HR</b>")).toBeVisible();
+  await aina.getByRole("button", { name: "Submit" }).click();
+  await expect(aina.getByText("Waiting for a manager")).toBeVisible();
+
+  const mei = await browserOf("mei", browser);
+  await mei.goto("/queue");
+  await mei.getByRole("link", { name: "Aina: Annual leave, 3 days" }).first().click();
+  await expect(mei.getByText("Written by an agent")).toBeVisible();
+  await mei.getByRole("button", { name: "Approve" }).click();
+  await expect(mei.getByRole("listitem").filter({ hasText: "Approved by Mei" })).toBeVisible();
+  await expect(mei.getByRole("button", { name: "Approve" })).toBeHidden();
+
+  await aina.reload();
+  await expect(aina.getByRole("listitem")).toHaveText([
+    /Drafted by Aina through an agent/,
+    /Submitted by Aina/,
+    /Approved by Mei/,
+  ]);
+});
+
+test("a rejected request can be edited and submitted again", async ({ browser }) => {
+  const aina = await browserOf("aina", browser);
+  await writeRequest(aina, 2, "Moving house");
+  await expect(aina.getByText("Written by an agent")).toBeHidden();
+  await aina.getByRole("button", { name: "Submit" }).click();
+  await expect(aina.getByText("Waiting for a manager")).toBeVisible();
+
+  const mei = await browserOf("mei", browser);
+  await mei.goto(aina.url());
+  await mei.getByRole("button", { name: "Reject" }).click();
+  await mei.getByLabel("Reason").fill("Stocktake that week");
+  await mei.getByRole("button", { name: "Reject request" }).click();
+  await expect(mei.getByText("Stocktake that week")).toBeVisible();
+
+  await aina.reload();
+  await expect(aina.getByText("Stocktake that week")).toBeVisible();
+  await aina.getByRole("link", { name: "Edit" }).click();
+  await aina.getByLabel("Last day").fill(weekNextYear(2).startDate);
+  await aina.getByRole("button", { name: "Save draft" }).click();
+  await expect(aina.getByRole("heading", { name: "Annual leave, 1 day" })).toBeVisible();
+  await aina.getByRole("button", { name: "Submit" }).click();
+  await expect(aina.getByText("Waiting for a manager")).toBeVisible();
+});
+
+test("a manager can't approve something that changed after they opened it", async ({ browser }) => {
+  const aina = await browserOf("aina", browser);
+  await writeRequest(aina, 3, "");
+  await aina.getByRole("button", { name: "Submit" }).click();
+  const mei = await browserOf("mei", browser);
+  await mei.goto(aina.url());
+  await expect(mei.getByRole("button", { name: "Approve" })).toBeVisible();
+
+  await aina.getByRole("button", { name: "Withdraw" }).click();
+  await aina.getByRole("button", { name: "Submit" }).click();
+  await expect(aina.getByText("Waiting for a manager")).toBeVisible();
+
+  await mei.getByRole("button", { name: "Approve" }).click();
+  await expect(mei.getByRole("alert")).toContainText("changed after you opened it");
+  await mei.getByRole("button", { name: "Load the latest version" }).click();
+  await expect(mei.getByRole("alert")).toBeHidden();
+  await mei.getByRole("button", { name: "Approve" }).click();
+  await expect(mei.getByText("Approved by Mei")).toBeVisible();
+});
+
+test("a draft can be discarded", async ({ browser }) => {
+  const aina = await browserOf("aina", browser);
+  await writeRequest(aina, 4, "Never mind");
+  const url = aina.url();
+  await aina.getByRole("button", { name: "Discard" }).click();
+  await aina.getByRole("button", { name: "Discard for good" }).click();
+  await expect(aina.getByRole("heading", { name: "My leave" })).toBeVisible();
+  await expect(aina.locator(`a[href="${new URL(url).pathname}"]`)).toBeHidden();
+});
+
+test("a review link asks a signed-out person to sign in, then brings them back", async ({
+  page,
+}) => {
+  const path = `/requests/${signedIn.draftId}`;
+  const response = await page.goto(path);
+  expect(response?.headers()["content-security-policy"]).toContain("default-src 'self'");
+  await expect(page.getByRole("link", { name: "Sign in with GitHub" })).toHaveAttribute(
+    "href",
+    `/login?returnTo=${encodeURIComponent(path)}`,
+  );
+  expect(page.url()).toBe(`http://localhost:${PORT}${path}`);
+});

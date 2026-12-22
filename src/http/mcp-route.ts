@@ -4,9 +4,9 @@ import { createMcpHandler } from "@modelcontextprotocol/server";
 import { employeeForGithub } from "../core/accounts.ts";
 import { RequestService } from "../core/requests.ts";
 import { createServer } from "../mcp/server.ts";
+import type { TokenProps } from "./agent-sign-in.ts";
 import { tooManyRequests } from "./rate-limit.ts";
 import { SCOPE } from "./scope.ts";
-import type { TokenProps } from "./sign-in.ts";
 
 export const MCP_PATH = "/mcp";
 

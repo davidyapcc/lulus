@@ -40,3 +40,7 @@ _Avoid_: revision
 **Held days**:
 Working days in submitted requests, set aside until a manager decides.
 _Avoid_: pending balance, reserved
+
+**Session**:
+One person signed in to the web app in one browser. It is what makes an actor's channel `browser`.
+_Avoid_: login, token (an agent has a token)

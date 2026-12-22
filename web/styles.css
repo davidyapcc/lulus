@@ -1,0 +1,357 @@
+:root {
+  color-scheme: light dark;
+  accent-color: var(--accent);
+  --page: light-dark(#f6f7f5, #141816);
+  --surface: light-dark(#fff, #1d2320);
+  --text: light-dark(#1b211e, #e8ece9);
+  --quiet: light-dark(#59645e, #a3aea8);
+  --line: light-dark(#d8ddd9, #353d39);
+  --accent: light-dark(#17624a, #7fd0b1);
+  --on-accent: light-dark(#fff, #10231b);
+  --danger: light-dark(#a3271c, #ff9c90);
+  --on-danger: light-dark(#fff, #2c0e0a);
+  --wait: light-dark(#7a4f00, #eebf62);
+  --radius: 8px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--text);
+  font:
+    1rem / 1.5 system-ui,
+    sans-serif;
+}
+
+a {
+  color: var(--accent);
+}
+
+header,
+main,
+footer {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.25rem;
+}
+
+.brand {
+  color: var(--accent);
+  font-size: 1.25rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+nav {
+  display: flex;
+  gap: 1rem;
+}
+
+nav a {
+  color: var(--quiet);
+  text-decoration: none;
+}
+
+nav a[aria-current] {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.who {
+  margin-left: auto;
+  color: var(--quiet);
+}
+
+h1 {
+  margin: 0.5rem 0 1rem;
+  font-size: 1.6rem;
+  line-height: 1.25;
+}
+
+h2 {
+  margin: 2rem 0 0.75rem;
+  font-size: 1.1rem;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.quiet {
+  color: var(--quiet);
+}
+
+button,
+.button {
+  display: inline-block;
+  padding: 0.45rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+button:hover,
+.button:hover {
+  border-color: var(--quiet);
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+.danger {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--on-danger);
+  font-weight: 600;
+}
+
+.title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin: 0.5rem 0 1rem;
+}
+
+.title-row h1 {
+  margin: 0;
+}
+
+.years {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.years button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.balances {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 1rem;
+}
+
+.balance,
+.confirm,
+dl {
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.balance > * {
+  margin: 0;
+}
+
+.balance strong {
+  font-size: 1.75rem;
+}
+
+.requests {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.requests li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.requests a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.request-title {
+  font-weight: 600;
+}
+
+.requests a:hover .request-title {
+  text-decoration: underline;
+}
+
+.requests a > span {
+  display: block;
+}
+
+.status,
+.agent-label {
+  padding: 0.1rem 0.6rem;
+  border: 1px solid currentcolor;
+  border-radius: 1rem;
+  color: var(--quiet);
+  font-size: 0.875rem;
+  white-space: nowrap;
+}
+
+.status-submitted,
+.agent-label {
+  color: var(--wait);
+}
+
+.status-approved {
+  color: var(--accent);
+}
+
+.status-rejected {
+  color: var(--danger);
+}
+
+dl {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0 0 1.25rem;
+}
+
+dt {
+  color: var(--quiet);
+  font-size: 0.875rem;
+}
+
+dd {
+  margin: 0;
+}
+
+/* Text from people and agents: line breaks are kept, and one long word can't widen the page. */
+.written {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.stack {
+  display: grid;
+  gap: 1rem;
+}
+
+.stack p,
+.confirm p {
+  margin: 0;
+}
+
+.confirm {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.actions,
+.dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.failure {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--danger);
+  border-radius: var(--radius);
+  color: var(--danger);
+}
+
+.failure p {
+  margin: 0;
+}
+
+.failure button {
+  margin-top: 0.75rem;
+}
+
+label {
+  display: grid;
+  gap: 0.25rem;
+}
+
+fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+legend {
+  padding: 0;
+}
+
+.choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-right: 1.25rem;
+}
+
+input,
+textarea {
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--quiet);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+}
+
+textarea {
+  width: 100%;
+}
+
+.history {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history li {
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--line);
+}
+
+.history p {
+  margin: 0;
+}
+
+.history time {
+  float: right;
+}
+
+.sign-in {
+  padding-top: 4rem;
+}
+
+footer {
+  margin-top: 2rem;
+  font-size: 0.875rem;
+}

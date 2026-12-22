@@ -16,11 +16,11 @@ export interface TestDb {
   readonly dispose: () => Promise<void>;
 }
 
-export async function openTestDb(): Promise<TestDb> {
+/** In memory by default, so every test file starts empty. */
+export async function openTestDb(persist: false | { path: string } = false): Promise<TestDb> {
   const proxy = await getPlatformProxy<{ DB: D1Database; OAUTH_KV: KVNamespace }>({
     configPath: fileURLToPath(new URL("../wrangler.jsonc", import.meta.url)),
-    // In memory, so every test file starts empty.
-    persist: false,
+    persist,
     remoteBindings: false,
   });
   const db = proxy.env.DB;
