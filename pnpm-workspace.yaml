@@ -1,0 +1,4 @@
+# wrangler and vite (dev only) need these to fetch their platform binaries.
+allowBuilds:
+  esbuild: true
+  workerd: true

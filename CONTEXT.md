@@ -1,0 +1,42 @@
+# Lulus
+
+Lets people prepare leave and expense requests with an AI agent, and keeps submitting and deciding in human hands.
+
+**Request**:
+One ask for leave, from draft to decision. Expense claims will be a second kind.
+_Avoid_: application, ticket, form
+
+**Draft**:
+A request only its owner can see. It holds no leave days.
+
+**Submit**:
+Send a draft to the managers. Its days are held from then on.
+_Avoid_: apply, send, file
+
+**Decide**:
+Approve or reject a submitted request. Always done by a manager other than the owner.
+_Avoid_: review (looking at a request without deciding it), process
+
+**Withdraw**:
+Take a submitted request back to draft before it's decided.
+_Avoid_: cancel, recall
+
+**Discard**:
+Drop a draft or a rejected request for good. Its history is kept.
+_Avoid_: delete
+
+**Channel**:
+How a change arrived: `agent` (an MCP access token) or `browser` (a person signed in to the web app).
+_Avoid_: source, client, origin
+
+**Actor**:
+The employee a change is made as, together with the channel. Built from verified credentials only.
+_Avoid_: user
+
+**Version**:
+A number that goes up by one with every change to a request. Every write names the version it was based on.
+_Avoid_: revision
+
+**Held days**:
+Working days in submitted requests, set aside until a manager decides.
+_Avoid_: pending balance, reserved

@@ -1,0 +1,34 @@
+{
+  "name": "lulus",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Leave and expense claims where an AI agent can draft, but only people can submit and approve",
+  "license": "MIT",
+  "author": "David Yap",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/davidyapcc/lulus.git"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "check": "pnpm lint && pnpm typecheck && pnpm test"
+  },
+  "packageManager": "pnpm@12.15.0",
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
+    "@cloudflare/workers-types": "^5.20261217.1",
+    "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.176.0"
+  }
+}

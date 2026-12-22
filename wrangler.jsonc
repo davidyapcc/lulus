@@ -1,0 +1,7 @@
+// The Worker arrives with the MCP server. For now this only declares the database, which the tests use.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "lulus",
+  "compatibility_date": "2026-12-01",
+  "d1_databases": [{ "binding": "DB", "database_name": "lulus", "migrations_dir": "migrations" }]
+}
