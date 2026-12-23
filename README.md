@@ -2,7 +2,7 @@
 
 Leave and expense claims where an AI agent can draft, but only a signed-in person can submit and only a manager can approve. *Lulus* is Malay for "approved".
 
-**Status: in development.** Leave works end to end on your own machine: an agent drafts, its owner submits, a manager decides. Expense claims are not built yet, and nothing is deployed.
+**Status: in development.** Leave works end to end on your own machine: an agent drafts, its owner submits, a manager decides. Expense claims are not built yet.
 
 ## The approval boundary
 
@@ -15,7 +15,7 @@ Leave and expense claims where an AI agent can draft, but only a signed-in perso
 | A request is decided once | The same version check, plus one audit event per version |
 | Every change is logged with who, how and what it said | The same transaction as the change, in an append-only table |
 
-Why it works this way: [ADR 0001](docs/adr/0001-approval-boundary.md). How an agent signs in as an employee: [ADR 0003](docs/adr/0003-mcp-sign-in.md). How a person does: [ADR 0004](docs/adr/0004-browser-session.md). How leave days are worked out, and what isn't covered: [ADR 0002](docs/adr/0002-leave-policy.md). Terms: [CONTEXT.md](CONTEXT.md).
+Why it works this way: [ADR 0001](docs/adr/0001-approval-boundary.md). How an agent signs in as an employee: [ADR 0003](docs/adr/0003-mcp-sign-in.md). How a person does: [ADR 0004](docs/adr/0004-browser-session.md). How the demo lets one visitor play both sides: [ADR 0005](docs/adr/0005-demo-companies.md). How leave days are worked out, and what isn't covered: [ADR 0002](docs/adr/0002-leave-policy.md). Terms: [CONTEXT.md](CONTEXT.md).
 
 > A demo, not an HR product. Use made-up people only.
 
@@ -44,18 +44,38 @@ pnpm test:e2e       # draft to approved, in a real browser
 
 Tests run against a real local Cloudflare D1 database, with the files in `migrations/` applied.
 
-To try it on your machine, create a [GitHub OAuth App](https://github.com/settings/developers) with the callback URL `http://localhost:8787/callback`, copy `.dev.vars.example` to `.dev.vars` and fill it in. Then:
+To try it on your machine:
 
 ```sh
 pnpm db:migrate
-pnpm db:seed <your GitHub login>   # you are now Aina, an employee
-pnpm dev                           # the web app is at http://localhost:8787
+pnpm dev            # http://localhost:8787
 claude mcp add --transport http lulus http://localhost:8787/mcp
 ```
 
-Ask Claude to draft some leave, open the link it gives you and submit it. Then run `pnpm db:seed <your GitHub login> mei` and sign in again to approve it as the manager.
+Open the web app and press **Try the demo**. You start as Aina, an employee, and can switch to Mei, the manager. When Claude asks to connect, allow it in the same browser. Ask it to draft some leave, open the link it gives you and submit it, then switch to Mei to approve it.
 
 Use Chrome or Firefox for this. Safari may not keep the sign-in cookie on `http://localhost`.
+
+### GitHub sign-in
+
+The demo doesn't need this. To sign in as a lasting employee, create a [GitHub OAuth App](https://github.com/settings/developers) with the callback URL `http://localhost:8787/callback`, copy `.dev.vars.example` to `.dev.vars` and fill it in. Then:
+
+```sh
+pnpm db:seed <your GitHub login>       # you are now Aina, an employee
+pnpm db:seed <your GitHub login> mei   # or Mei, the manager
+```
+
+## Deploy
+
+Every change to `main` is deployed to Cloudflare Workers by [deploy.yml](.github/workflows/deploy.yml), once the repository has these Actions secrets. Until then the workflow does nothing.
+
+| Secret | What for |
+| --- | --- |
+| `CLOUDFLARE_ACCOUNT_ID` | The account to deploy to |
+| `CLOUDFLARE_API_TOKEN` | A token that can edit Workers scripts, Workers KV and D1 |
+| `OAUTH_GITHUB_CLIENT_ID`, `OAUTH_GITHUB_CLIENT_SECRET` | Optional. A GitHub OAuth App with the callback URL `https://<your site>/callback`. Without it only the demo works |
+
+The first run creates the database. Each run applies new migrations before it deploys, then checks the live site with `scripts/smoke.sh`.
 
 ## License
 

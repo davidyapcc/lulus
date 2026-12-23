@@ -186,11 +186,14 @@ describe("GitHub sign-in", () => {
 });
 
 describe("the Worker", () => {
-  it.each(["/authorize", "/login"])("says so when GitHub isn't set up, at %s", async (path) => {
-    const { GITHUB_CLIENT_SECRET, ...env } = testEnv(test);
-    const response = await workerFetch(env)(`${ORIGIN}${path}`);
-    expect(response.status).toBe(503);
-  });
+  it.each(["/authorize", "/callback", "/login", "/callback/browser"])(
+    "says so when GitHub isn't set up, at %s",
+    async (path) => {
+      const { GITHUB_CLIENT_SECRET, ...env } = testEnv(test);
+      const response = await workerFetch(env)(`${ORIGIN}${path}`);
+      expect(response.status).toBe(503);
+    },
+  );
 
   it("limits anonymous requests that cost something, per IP address", async () => {
     const limit = vi.fn(async () => ({ success: false }));

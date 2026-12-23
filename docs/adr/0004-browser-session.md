@@ -20,4 +20,4 @@ ADR 0001 says only the `browser` channel can submit and decide. This is what ear
 
 - Every page load reads the session from the database.
 - Software that controls a signed-in browser is still the person, as ADR 0001 says. An agent with a browser of its own and the person's cookies could approve.
-- One GitHub account is one person, so trying both sides locally means switching the link (`pnpm db:seed <login> mei`).
+- One GitHub account is one person, so trying both sides with GitHub means switching the link (`pnpm db:seed <login> mei`). In a demo, a visitor can switch person (ADR 0005).

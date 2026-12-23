@@ -14,20 +14,26 @@ export interface Session {
   readonly name: string;
   readonly role: "employee" | "manager";
   readonly companyName: string;
+  /** When this demo company is deleted, or null for a company that isn't a demo. */
+  readonly demoEndsAt: string | null;
 }
 
 /** Signs an employee in. Returns the cookie to set. */
-export async function startSession(db: D1Database, employeeId: string, now: Date): Promise<string> {
+export async function startSession(
+  db: D1Database,
+  employeeId: string,
+  now: Date,
+  endsAt = new Date(now.getTime() + SESSION_HOURS * 3_600_000),
+): Promise<string> {
   const token = randomToken();
-  const expiresAt = new Date(now.getTime() + SESSION_HOURS * 3_600_000).toISOString();
   await db.batch([
     db.prepare("DELETE FROM sessions WHERE expires_at <= ?").bind(now.toISOString()),
     db
       .prepare("INSERT INTO sessions (token_hash, employee_id, expires_at) VALUES (?, ?, ?)")
-      .bind(await sha256(token), employeeId, expiresAt),
+      .bind(await sha256(token), employeeId, endsAt.toISOString()),
   ]);
   // Lax, not Strict, so that opening a review link from a chat app finds the person signed in.
-  return cookie(COOKIE, token, SESSION_HOURS * 3600);
+  return cookie(COOKIE, token, Math.floor((endsAt.getTime() - now.getTime()) / 1000));
 }
 
 /** Who a request comes from, or undefined when nobody is signed in. */
@@ -40,7 +46,8 @@ export async function readSession(
   if (!token) return undefined;
   const row = await db
     .prepare(
-      `SELECT e.id AS employeeId, e.company_id AS companyId, e.name, e.role, c.name AS companyName
+      `SELECT e.id AS employeeId, e.company_id AS companyId, e.name, e.role, c.name AS companyName,
+         c.expires_at AS demoEndsAt
        FROM sessions s
        JOIN employees e ON e.id = s.employee_id
        JOIN companies c ON c.id = e.company_id
@@ -51,6 +58,30 @@ export async function readSession(
   if (!row) return undefined;
   const { employeeId, companyId, ...profile } = row;
   return { actor: { employeeId, companyId, channel: "browser" }, ...profile };
+}
+
+/**
+ * Makes a visitor's session belong to someone else in the same demo company. In any other company it
+ * changes nothing, and it says whether it did.
+ */
+export async function switchDemoPerson(
+  db: D1Database,
+  request: Request,
+  employeeId: string,
+): Promise<boolean> {
+  const { meta } = await db
+    .prepare(
+      `UPDATE sessions SET employee_id = ?1
+       WHERE token_hash = ?2 AND EXISTS (
+         SELECT 1 FROM employees target
+         JOIN employees current ON current.company_id = target.company_id
+         JOIN companies c ON c.id = target.company_id
+         WHERE target.id = ?1 AND current.id = sessions.employee_id AND c.expires_at IS NOT NULL
+       )`,
+    )
+    .bind(employeeId, await sha256(readCookie(request, COOKIE)))
+    .run();
+  return meta.changes > 0;
 }
 
 /** Signs out. Returns the cookie that clears the browser's copy. */

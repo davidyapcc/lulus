@@ -236,10 +236,10 @@ describe("access", () => {
 
   it("limits requests per person", async () => {
     const limit = vi.fn(async () => ({ success: false }));
-    const response = await send(accessToken, { MCP_LIMITER: { limit } });
+    const response = await send(accessToken, { PERSON_LIMITER: { limit } });
     expect(response.status).toBe(429);
     expect(response.headers.get("retry-after")).toBe("60");
-    expect(limit).toHaveBeenCalledWith({ key: `github-${githubId}` });
+    expect(limit).toHaveBeenCalledWith({ key: `agent:github-${githubId}` });
   });
 
   it("answers only the first tool call in a request, so the limit counts calls", async () => {

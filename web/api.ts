@@ -117,6 +117,13 @@ export function useSaveLeave(existing: LeaveRequest | undefined) {
   });
 }
 
+/** Makes a demo company for this visitor and signs them in to it. */
+export const startDemo = (): Promise<void> => call("POST", "/demo");
+
+/** Carries on as someone else in the demo company. */
+export const switchPerson = (employeeId: string): Promise<void> =>
+  call("POST", "/demo/person", { employeeId });
+
 export async function signOut(): Promise<void> {
   try {
     await call("POST", "/sign-out");

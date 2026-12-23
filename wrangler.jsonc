@@ -17,12 +17,14 @@
   },
   "observability": { "enabled": true },
   "d1_databases": [{ "binding": "DB", "database_name": "lulus", "migrations_dir": "migrations" }],
+  // Deletes demos that have ended.
+  "triggers": { "crons": ["17 * * * *"] },
   // OAuth clients, grants and tokens.
   "kv_namespaces": [{ "binding": "OAUTH_KV" }],
   "ratelimits": [
-    // Per signed-in person, on /mcp.
+    // Per signed-in person: everything on /mcp, and changes in the web app.
     {
-      "name": "MCP_LIMITER",
+      "name": "PERSON_LIMITER",
       "namespace_id": "2001",
       "simple": { "limit": 60, "period": 60 }
     },

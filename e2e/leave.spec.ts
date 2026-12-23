@@ -152,3 +152,25 @@ test("an answer that isn't from Lulus is reported in plain words", async ({ brow
   await aina.goto("/");
   await expect(aina.getByRole("alert")).toHaveText("Something went wrong in Lulus. Try again.");
 });
+
+test("a visitor can try both sides of a demo without an account", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Try the demo" }).click();
+  await expect(page.getByRole("heading", { name: "My leave" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Aina, employee" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.getByRole("link", { name: "Annual leave, 3 days" }).click();
+  await page.getByRole("button", { name: "Submit" }).click();
+  await expect(page.getByText("Waiting for a manager")).toBeVisible();
+
+  await page.getByRole("button", { name: "Mei, manager" }).click();
+  await expect(page.getByRole("heading", { name: "To approve" })).toBeVisible();
+  await page.getByRole("link", { name: "Aina: Annual leave, 3 days" }).click();
+  await page.getByRole("button", { name: "Approve" }).click();
+  await expect(page.getByText("Approved by Mei")).toBeVisible();
+
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("button", { name: "Try the demo" })).toBeVisible();
+});
