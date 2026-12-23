@@ -28,7 +28,10 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     throw new ApiFailure({ code: "offline", message: "Lulus can't be reached. Try again." });
   });
   if (response.status === 204) return undefined as T;
-  const result = await response.json();
+  // Not every answer is from Lulus: when the Worker itself fails, Cloudflare sends a web page.
+  const result = await response.json().catch(() => {
+    throw new ApiFailure({ code: "fault", message: "Something went wrong in Lulus. Try again." });
+  });
   if (!response.ok) throw new ApiFailure((result as { error: ApiError }).error);
   return result as T;
 }
@@ -115,7 +118,11 @@ export function useSaveLeave(existing: LeaveRequest | undefined) {
 }
 
 export async function signOut(): Promise<void> {
-  await call("POST", "/sign-out");
+  try {
+    await call("POST", "/sign-out");
+  } catch {
+    // Not reported here: the fresh page shows whether they are still signed in.
+  }
   // Everything on screen belonged to the person who left.
   window.location.assign("/");
 }

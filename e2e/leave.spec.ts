@@ -131,3 +131,24 @@ test("a review link asks a signed-out person to sign in, then brings them back",
   );
   expect(page.url()).toBe(`http://localhost:${PORT}${path}`);
 });
+
+test("signing out after the session has ended still leaves the person's pages", async ({
+  browser,
+}) => {
+  const aina = await browserOf("aina", browser);
+  await aina.goto("/");
+  await expect(aina.getByRole("heading", { name: "My leave" })).toBeVisible();
+  // The browser drops the cookie when the session's time is up. The server's copy is untouched.
+  await aina.context().clearCookies();
+  await aina.getByRole("button", { name: "Sign out" }).click();
+  await expect(aina.getByRole("link", { name: "Sign in with GitHub" })).toBeVisible();
+});
+
+test("an answer that isn't from Lulus is reported in plain words", async ({ browser }) => {
+  const aina = await browserOf("aina", browser);
+  await aina.route("**/api/requests", (route) =>
+    route.fulfill({ status: 500, contentType: "text/html", body: "<!DOCTYPE html><p>Error 1101" }),
+  );
+  await aina.goto("/");
+  await expect(aina.getByRole("alert")).toHaveText("Something went wrong in Lulus. Try again.");
+});

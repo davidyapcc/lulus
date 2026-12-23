@@ -192,7 +192,7 @@ describe("the Worker", () => {
     expect(response.status).toBe(503);
   });
 
-  it("limits anonymous requests that store something, per IP address", async () => {
+  it("limits anonymous requests that cost something, per IP address", async () => {
     const limit = vi.fn(async () => ({ success: false }));
     const limited = workerFetch(testEnv(test, { SIGN_IN_LIMITER: { limit } }));
     const headers = { "cf-connecting-ip": "203.0.113.7" };
@@ -200,6 +200,17 @@ describe("the Worker", () => {
     expect(register.status).toBe(429);
     expect((await limited(`${ORIGIN}/authorize`)).status).toBe(429);
     expect(limit.mock.calls).toEqual([[{ key: "203.0.113.7" }], [{ key: "unknown" }]]);
+  });
+
+  it("limits the web app's sign-in callback, whose cookie and state a script can make up", async () => {
+    const github = fakeGithub({ id: 1 });
+    const limit = vi.fn(async () => ({ success: false }));
+    const limited = workerFetch(testEnv(test, { SIGN_IN_LIMITER: { limit } }));
+    const response = await limited(`${ORIGIN}/callback/browser?state=a&code=x`, {
+      headers: { cookie: "__Host-lulus-login=a.b./" },
+    });
+    expect(response.status).toBe(429);
+    expect(github).toHaveLength(0);
   });
 
   it("sends plain http to https, except on this machine", async () => {

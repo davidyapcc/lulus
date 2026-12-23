@@ -35,10 +35,14 @@ const REGISTER_PATH = "/oauth/register";
 /** Hosts where the OAuth library accepts plain http, so that `wrangler dev` works. */
 const LOOPBACK_HOST_RE = /^(localhost|127(\.\d+){3}|\[::1\])$/;
 
-/** Requests that store something before anyone has signed in. */
-const ANONYMOUS_WRITES: ReadonlySet<string> = new Set([
+/**
+ * Requests that cost something before anyone has signed in: the first two store something, and the
+ * last calls GitHub with a cookie and state that a script can make up.
+ */
+const ANONYMOUS_COSTS: ReadonlySet<string> = new Set([
   `GET ${AUTHORIZE_PATH}`,
   `POST ${REGISTER_PATH}`,
+  `GET ${BROWSER_CALLBACK_PATH}`,
 ]);
 
 /** Everything that needs the GitHub OAuth App. */
@@ -119,7 +123,7 @@ export default {
       return Response.redirect(`https://${host}${pathname}${search}`, 308);
     }
     if (pathname.startsWith(API_PREFIX)) return api.fetch(request, env);
-    if (ANONYMOUS_WRITES.has(`${request.method} ${pathname}`)) {
+    if (ANONYMOUS_COSTS.has(`${request.method} ${pathname}`)) {
       const ip = request.headers.get("cf-connecting-ip") ?? "unknown";
       const { success } = await env.SIGN_IN_LIMITER.limit({ key: ip });
       if (!success) return tooManyRequests();
