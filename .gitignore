@@ -1,6 +1,7 @@
 node_modules/
 coverage/
 dist/
+test-results/
 .wrangler/
 .dev.vars
 .env

@@ -186,13 +186,13 @@ describe("GitHub sign-in", () => {
 });
 
 describe("the Worker", () => {
-  it("says so when GitHub sign-in isn't set up", async () => {
+  it.each(["/authorize", "/login"])("says so when GitHub isn't set up, at %s", async (path) => {
     const { GITHUB_CLIENT_SECRET, ...env } = testEnv(test);
-    const response = await workerFetch(env)(`${ORIGIN}/authorize`);
+    const response = await workerFetch(env)(`${ORIGIN}${path}`);
     expect(response.status).toBe(503);
   });
 
-  it("limits anonymous requests that store something, per IP address", async () => {
+  it("limits anonymous requests that cost something, per IP address", async () => {
     const limit = vi.fn(async () => ({ success: false }));
     const limited = workerFetch(testEnv(test, { SIGN_IN_LIMITER: { limit } }));
     const headers = { "cf-connecting-ip": "203.0.113.7" };
@@ -200,6 +200,17 @@ describe("the Worker", () => {
     expect(register.status).toBe(429);
     expect((await limited(`${ORIGIN}/authorize`)).status).toBe(429);
     expect(limit.mock.calls).toEqual([[{ key: "203.0.113.7" }], [{ key: "unknown" }]]);
+  });
+
+  it("limits the web app's sign-in callback, whose cookie and state a script can make up", async () => {
+    const github = fakeGithub({ id: 1 });
+    const limit = vi.fn(async () => ({ success: false }));
+    const limited = workerFetch(testEnv(test, { SIGN_IN_LIMITER: { limit } }));
+    const response = await limited(`${ORIGIN}/callback/browser?state=a&code=x`, {
+      headers: { cookie: "__Host-lulus-login=a.b./" },
+    });
+    expect(response.status).toBe(429);
+    expect(github).toHaveLength(0);
   });
 
   it("sends plain http to https, except on this machine", async () => {
@@ -211,9 +222,15 @@ describe("the Worker", () => {
     }
   });
 
-  it("answers 405 and 404 for what it doesn't serve", async () => {
+  it("serves the web app at any path that isn't for a program", async () => {
+    expect(await (await fetch(`${ORIGIN}/requests/some-id`)).text()).toBe("the web app");
+    expect((await fetch(`${ORIGIN}/.well-known/openid-configuration`)).status).toBe(404);
+    expect((await fetch(`${ORIGIN}/oauth/unknown`)).status).toBe(404);
+  });
+
+  it("answers 405 to a method a sign-in page doesn't have", async () => {
     expect((await fetch(`${ORIGIN}/callback`, { method: "POST" })).status).toBe(405);
-    expect((await fetch(`${ORIGIN}/approve`)).status).toBe(404);
+    expect((await fetch(`${ORIGIN}/login`, { method: "POST" })).status).toBe(405);
   });
 
   it("lets a storage fault surface", async () => {
