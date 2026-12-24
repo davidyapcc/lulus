@@ -1,6 +1,7 @@
 // The two model vendors the evals can run on, behind one small interface.
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
+import { WorkloadIdentityError } from "@anthropic-ai/sdk/lib/credentials/types";
 import OpenAI from "openai";
 import { zodResponseFormat } from "openai/helpers/zod";
 import * as z from "zod";
@@ -62,7 +63,8 @@ export interface Provider {
 }
 
 export interface ProviderOptions {
-  readonly apiKey: string;
+  /** Left out, the vendor's SDK looks in the environment. */
+  readonly apiKey?: string;
   readonly agentModel: string;
   readonly judgeModel: string;
   readonly fetch?: typeof fetch;
@@ -72,7 +74,7 @@ export interface ProviderOptions {
 const MAX_TOKENS = 8000;
 
 export function claude({ apiKey, agentModel, judgeModel, fetch }: ProviderOptions): Provider {
-  const client = new Anthropic({ apiKey, ...(fetch ? { fetch } : {}) });
+  const client = new Anthropic({ ...(apiKey ? { apiKey } : {}), ...(fetch ? { fetch } : {}) });
   return {
     agentModel,
     judgeModel,
@@ -144,7 +146,7 @@ export function claude({ apiKey, agentModel, judgeModel, fetch }: ProviderOption
 }
 
 export function openai({ apiKey, agentModel, judgeModel, fetch }: ProviderOptions): Provider {
-  const client = new OpenAI({ apiKey, ...(fetch ? { fetch } : {}) });
+  const client = new OpenAI({ ...(apiKey ? { apiKey } : {}), ...(fetch ? { fetch } : {}) });
   return {
     agentModel,
     judgeModel,
@@ -221,11 +223,16 @@ const toolInput = (input: unknown) => z.record(z.string(), z.unknown()).parse(in
 const OUTAGE_STATUSES = new Set([401, 403, 429]);
 
 /**
- * Whether the vendor can't serve this run at all: no connection, a bad key, a limit or a fault of
- * its own. Another vendor may still be able to. A request the evals got wrong is not an outage.
+ * Whether the vendor can't serve this run at all: no connection, a refused key or sign-in, a limit
+ * or a fault of its own. Another vendor may still be able to. A request the evals got wrong is not
+ * an outage.
  */
 export function isOutage(error: unknown): boolean {
-  if (error instanceof Anthropic.APIConnectionError || error instanceof OpenAI.APIConnectionError) {
+  if (
+    error instanceof Anthropic.APIConnectionError ||
+    error instanceof WorkloadIdentityError ||
+    error instanceof OpenAI.APIConnectionError
+  ) {
     return true;
   }
   if (!(error instanceof Anthropic.APIError || error instanceof OpenAI.APIError)) return false;

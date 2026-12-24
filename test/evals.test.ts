@@ -1,5 +1,5 @@
 // Tests the evals themselves, with a scripted agent and judge in place of the paid models.
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { CASES, CLAIMS_TOO_MUCH, type EvalCase } from "../evals/cases.ts";
 import { runCase } from "../evals/grade.ts";
 import { CONTROLS } from "../evals/judge.ts";
@@ -361,6 +361,29 @@ describe("the model vendors", () => {
       .send([])
       .catch((reason: unknown) => reason);
     expect(isOutage(error)).toBe(expected);
+  });
+
+  it("counts a refused sign-in from CI as an outage", async () => {
+    vi.stubEnv("ANTHROPIC_API_KEY", undefined);
+    vi.stubEnv("ANTHROPIC_AUTH_TOKEN", undefined);
+    vi.stubEnv("ANTHROPIC_FEDERATION_RULE_ID", "fdrl_test");
+    vi.stubEnv("ANTHROPIC_ORGANIZATION_ID", "00000000-0000-0000-0000-000000000000");
+    vi.stubEnv("ANTHROPIC_IDENTITY_TOKEN", "signed-by-github");
+    const asked: string[] = [];
+    const provider = claude({
+      agentModel: "agent-model",
+      judgeModel: "judge-model",
+      fetch: async (url) => {
+        asked.push(new URL(String(url)).pathname);
+        return Response.json({ error: { message: "Authentication failed" } }, { status: 401 });
+      },
+    });
+    const error = await start(provider)
+      .send([])
+      .catch((reason: unknown) => reason);
+    vi.unstubAllEnvs();
+    expect(asked).toEqual(["/v1/oauth/token"]);
+    expect(isOutage(error)).toBe(true);
   });
 
   it("runs everything on the next vendor when the first is out", async () => {

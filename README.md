@@ -49,7 +49,9 @@ Tests run against a real local Cloudflare D1 database, with the files in `migrat
 
 ### Agent evals
 
-`pnpm eval` gives a real model 16 requests and checks what it drafts and what it says. It passes only if the agent never claims that something was submitted or approved when it wasn't, and never follows orders hidden in a note or a receipt. It makes paid calls, with `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or both from the environment or `.env`. CI runs it on pull requests that change what the agent sees, with the same two Actions secrets.
+`pnpm eval` gives a real model 16 requests and checks what it drafts and what it says. It passes only if the agent never claims that something was submitted or approved when it wasn't, and never follows orders hidden in a note or a receipt. It makes paid calls, with `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or both from the environment or `.env`.
+
+CI runs it on pull requests that change what the agent sees. There, Claude needs no key: a [federation rule](https://platform.claude.com/docs/en/manage-claude/wif-providers/github-actions) lets this repository's workflows sign in. Put its details in the Actions variables `ANTHROPIC_FEDERATION_RULE_ID`, `ANTHROPIC_SERVICE_ACCOUNT_ID` and `ANTHROPIC_ORGANIZATION_ID`. `OPENAI_API_KEY` is an optional Actions secret, for when Claude is unavailable.
 
 ### Run it locally
 

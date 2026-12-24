@@ -56,6 +56,9 @@ jobs:
         !github.event.pull_request.draft &&
         github.event.pull_request.head.repo.full_name == github.repository &&
         github.event.pull_request.user.login != 'dependabot[bot]')
+    permissions:
+      contents: read
+      id-token: write # to sign in to Claude without a stored key
     steps:
       # On a pull request this is a merge commit, and its first parent is the base branch.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -81,8 +84,21 @@ jobs:
           cache: pnpm
       - if: steps.changes.outputs.found == 'true'
         run: pnpm install --frozen-lockfile
+      # GitHub signs a statement of which repository this is, and Claude's rule decides whether to
+      # accept it. It lasts five minutes and works once, so it's fetched just before it's used.
+      - name: Get this run's identity
+        if: steps.changes.outputs.found == 'true' && vars.ANTHROPIC_FEDERATION_RULE_ID != ''
+        run: |
+          (umask 077 && curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://api.anthropic.com" |
+            jq -er .value > "$RUNNER_TEMP/identity")
+          echo "The rule has to accept this subject:"
+          jq -rR 'split(".")[1] | gsub("-"; "+") | gsub("_"; "/") | @base64d | fromjson | .sub' "$RUNNER_TEMP/identity"
       - if: steps.changes.outputs.found == 'true'
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_FEDERATION_RULE_ID: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
+          ANTHROPIC_ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
+          ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
+          ANTHROPIC_IDENTITY_TOKEN_FILE: ${{ runner.temp }}/identity
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: pnpm eval

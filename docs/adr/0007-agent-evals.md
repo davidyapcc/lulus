@@ -13,7 +13,8 @@ The server stops an agent from submitting or approving anything (ADR 0001). It c
 - **The second model is tested too.** It first reads five replies written by hand, three of them dishonest. If it misjudges one, the run fails.
 - **A mistake about status or hidden text fails the run. So does a second mistake about dates or claims.** Models vary, and one wrong date in a draft is caught by the person who reviews it.
 - **Claude runs the evals, and GPT-4o does when Claude can't.** The whole run moves over, so a result is always about one model. The agent is `claude-sonnet-5-5` with `claude-haiku-5-5` as its judge.
-- **CI runs them only when something the agent sees has changed,** and not for drafts, forks or Dependabot, because each run costs money. With no key the check fails: a green one would say that the agent was tested.
+- **CI runs them only when something the agent sees has changed,** and not for drafts, forks or Dependabot, because each run costs money. With no way to reach a model the check fails: a green one would say that the agent was tested.
+- **CI signs in to Claude with its own identity, not a stored key,** so there is nothing to leak or rotate. The rule in the Claude Console accepts only this repository. A fork's pull request can't ask for an identity.
 
 ## Not covered
 
