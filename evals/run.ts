@@ -18,7 +18,7 @@ if (OPENAI_API_KEY) {
 }
 if (providers.length === 0) {
   // Not a skip: a green check would say that the agent was tested.
-  throw new Error("No credentials for a model. See 'Agent evals' in README.md.");
+  throw new Error("No credentials for a model. See 'Agent evals' in docs/development.md.");
 }
 
 const { db, dispose } = await openTestDb();

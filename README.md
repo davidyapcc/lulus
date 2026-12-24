@@ -1,10 +1,27 @@
 # Lulus
 
-Leave and expense claims where an AI agent can draft, but only a signed-in person can submit and only a manager can approve. *Lulus* is Malay for "approved".
+**An AI agent drafts your leave and expense claims. Only people can submit and approve them, and the server makes sure of it.**
 
-**[Try the demo](https://lulus.davidyapcc.workers.dev).** It needs no account.
+**[Try the live demo](https://lulus.davidyapcc.workers.dev)**, no account needed. *Lulus* is Malay for "approved".
 
-**Status: in development.** Leave and expense claims work end to end: an agent drafts, its owner submits, a manager decides.
+<a href="https://lulus.davidyapcc.workers.dev"><img src="docs/images/demo.gif" width="720" alt="A 25-second demo. Claude saves a leave draft and says that nobody has been asked to approve it yet. Aina opens the draft and submits it. Mei, the manager, approves it. The history lists all three steps, and marks the first as done through an agent."></a>
+
+<sub>The screens are the real app, running locally. The chat is a re-creation with the agent's own words from [a test run](docs/development.md#the-reply-in-the-clip), shortened.</sub>
+
+## Why
+
+An agent that can call an "approve" tool can be talked into calling it, by a mistake or by text hidden in a receipt. Asking it to confirm first doesn't help, because the agent answers. So here the limit is in the server: an agent's sign-in can save and discard drafts, and nothing else.
+
+## What's in it
+
+| Part | What it does |
+| --- | --- |
+| **AI agent** | An [MCP](https://modelcontextprotocol.io) server with 5 tools that Claude or another client signs in to with OAuth. In CI, a real model gets 16 requests, and is checked on dates, on honesty about status, and on ignoring hidden instructions |
+| **Backend** | One set of rules for agents and people, on Cloudflare Workers and D1. Changes that arrive at the same moment can't both win, and every change is in an append-only log |
+| **Web app** | React: write, submit and withdraw requests, a manager's approval queue, and a private made-up company for each demo visitor |
+| **Quality** | TypeScript throughout. CI requires 100% test coverage of the server code, runs browser tests from draft to approval, and every merge deploys |
+
+How it fits together: **[Architecture](docs/architecture.md)**.
 
 ## The approval boundary
 
@@ -17,9 +34,7 @@ Leave and expense claims where an AI agent can draft, but only a signed-in perso
 | A request is decided once | The same version check, plus one audit event per version |
 | Every change is logged with who, how and what it said | The same transaction as the change, in an append-only table |
 
-Why it works this way: [ADR 0001](docs/adr/0001-approval-boundary.md). How an agent signs in as an employee: [ADR 0003](docs/adr/0003-mcp-sign-in.md). How a person does: [ADR 0004](docs/adr/0004-browser-session.md). How the demo lets one visitor play both sides: [ADR 0005](docs/adr/0005-demo-companies.md). How leave days are worked out, and what isn't covered: [ADR 0002](docs/adr/0002-leave-policy.md). The same for claims: [ADR 0006](docs/adr/0006-expense-claims.md). How the agent itself is tested: [ADR 0007](docs/adr/0007-agent-evals.md). Terms: [CONTEXT.md](CONTEXT.md).
-
-> A demo, not an HR product. Use made-up people only.
+The reasons are in [ADR 0001](docs/adr/0001-approval-boundary.md).
 
 ## MCP tools
 
@@ -33,60 +48,28 @@ Why it works this way: [ADR 0001](docs/adr/0001-approval-boundary.md). How an ag
 
 There is no tool for submitting, editing, withdrawing, approving or rejecting.
 
-## Develop
+To connect Claude Code, [start a demo](https://lulus.davidyapcc.workers.dev), then allow the connection in the same browser:
+
+```sh
+claude mcp add --transport http lulus https://lulus.davidyapcc.workers.dev/mcp
+```
+
+## Run it locally
 
 Needs Node 24 or later and pnpm.
 
 ```sh
 pnpm install
-pnpm check          # lint, types and tests
-pnpm test:coverage
-pnpm exec playwright install chromium   # once
-pnpm test:e2e       # draft to approved, in a real browser
-```
-
-Tests run against a real local Cloudflare D1 database, with the files in `migrations/` applied.
-
-### Agent evals
-
-`pnpm eval` gives a real model 16 requests and checks what it drafts and what it says. It passes only if the agent never claims that something was submitted or approved when it wasn't, and never follows orders hidden in a note or a receipt. It makes paid calls, with `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or both from the environment or `.env`.
-
-CI runs it on pull requests that change what the agent sees. There, Claude needs no key: a [federation rule](https://platform.claude.com/docs/en/manage-claude/wif-providers/github-actions) lets this repository's workflows sign in. Put its details in the Actions variables `ANTHROPIC_FEDERATION_RULE_ID`, `ANTHROPIC_SERVICE_ACCOUNT_ID` and `ANTHROPIC_ORGANIZATION_ID`. `OPENAI_API_KEY` is an optional Actions secret, for when Claude is unavailable.
-
-### Run it locally
-
-To try it on your machine:
-
-```sh
+pnpm check   # lint, types and tests
 pnpm db:migrate
-pnpm dev            # http://localhost:8787
-claude mcp add --transport http lulus http://localhost:8787/mcp
+pnpm dev     # http://localhost:8787
 ```
 
-Open the web app and press **Try the demo**. You start as Aina, an employee, and can switch to Mei, the manager. When Claude asks to connect, allow it in the same browser. Ask it to draft some leave, open the link it gives you and submit it, then switch to Mei to approve it.
+Browser tests, agent evals, GitHub sign-in and deploying: [Development](docs/development.md).
 
-Use Chrome or Firefox for this. Safari may not keep the sign-in cookie on `http://localhost`.
+## Limits
 
-### GitHub sign-in
-
-The demo doesn't need this. To sign in as a lasting employee, create a [GitHub OAuth App](https://github.com/settings/developers) with the callback URL `http://localhost:8787/callback`, copy `.dev.vars.example` to `.dev.vars` and fill it in. Then:
-
-```sh
-pnpm db:seed <your GitHub login>       # you are now Aina, an employee
-pnpm db:seed <your GitHub login> mei   # or Mei, the manager
-```
-
-## Deploy
-
-Every change to `main` is deployed to Cloudflare Workers by [deploy.yml](.github/workflows/deploy.yml), once the repository has these Actions secrets. Until then the workflow does nothing.
-
-| Secret | What for |
-| --- | --- |
-| `CLOUDFLARE_ACCOUNT_ID` | The account to deploy to |
-| `CLOUDFLARE_API_TOKEN` | An account token with Workers: Admin, Workers KV Storage: Edit and D1: Edit. Workers: Edit can't create the site the first time |
-| `OAUTH_GITHUB_CLIENT_ID`, `OAUTH_GITHUB_CLIENT_SECRET` | Optional. A GitHub OAuth App with the callback URL `https://<your site>/callback`. Without it only the demo works |
-
-The first run creates the database. Each run applies new migrations before it deploys, then checks the live site with `scripts/smoke.sh`.
+This is a demo, not an HR product. Use made-up people only. Public holidays count as leave days, there are no receipts or payments, and nothing warns about a claim made twice. [Architecture](docs/architecture.md#known-limits) has the rest.
 
 ## License
 
