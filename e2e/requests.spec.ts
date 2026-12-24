@@ -150,6 +150,27 @@ test("an expense claim goes from the form to approved", async ({ browser }) => {
   await expect(mei.getByText("Approved by Mei")).toBeVisible();
 });
 
+test("a tab that is behind doesn't put an old amount back", async ({ browser }) => {
+  const aina = await browserOf("aina", browser);
+  await aina.goto("/claims/new");
+  await aina.getByLabel("Amount (RM)").fill("45.90");
+  await aina.getByLabel("Spent on").fill(new Date().toISOString().slice(0, 10));
+  await aina.getByLabel("What it was for").fill("Taxi to a supplier");
+  await aina.getByRole("button", { name: "Save draft" }).click();
+  await expect(aina.getByRole("heading", { name: "Travel, RM 45.90" })).toBeVisible();
+
+  const otherTab = await aina.context().newPage();
+  await otherTab.goto(`${aina.url()}/edit`);
+  await otherTab.getByLabel("Amount (RM)").fill("15.30");
+  await otherTab.getByRole("button", { name: "Save draft" }).click();
+  await expect(otherTab.getByRole("heading", { name: "Travel, RM 15.30" })).toBeVisible();
+
+  await aina.getByRole("link", { name: "Edit" }).click();
+  await expect(aina.getByLabel("Amount (RM)")).toHaveValue("15.30");
+  await aina.getByRole("button", { name: "Save draft" }).click();
+  await expect(aina.getByRole("heading", { name: "Travel, RM 15.30" })).toBeVisible();
+});
+
 test("a review link asks a signed-out person to sign in, then brings them back", async ({
   page,
 }) => {

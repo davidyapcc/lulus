@@ -18,4 +18,5 @@ Claims show that the approval boundary (ADR 0001) isn't tied to leave. They need
 
 - Receipts, and paying an approved claim.
 - Spotting the same expense claimed twice. Two equal amounts on one day can both be real, so that needs a warning for the manager, not a refusal.
+- More time after a late rejection. A claim made in time but rejected after day 90 can't be corrected and submitted again.
 - Other currencies, tax, mileage rates, and limits per category or per manager.

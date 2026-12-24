@@ -1,5 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { type ClaimInput, MAX_DRAFTS, type RequestService } from "../src/core/requests.ts";
+import {
+  type ClaimInput,
+  type ExpenseClaim,
+  MAX_DRAFTS,
+  type RequestService,
+} from "../src/core/requests.ts";
 import {
   addCompany,
   LUNCH,
@@ -93,6 +98,19 @@ describe("an expense claim", () => {
     const history = await service.history(aina, id);
     expect(history.at(0)?.snapshot).toMatchObject({ amountSen: 4590 });
     expect(history.at(-1)?.snapshot).toMatchObject({ amountSen: 1530 });
+  });
+
+  it("keeps the amount of the edit that was saved when two arrive at once", async () => {
+    const { aina } = company;
+    const { id } = await service.draftClaim(aina, LUNCH);
+    const edits = await Promise.allSettled(
+      ["10", "20"].map((amount) => service.editClaim(aina, id, 1, { ...LUNCH, amount })),
+    );
+    expect(edits.filter((e) => e.status === "fulfilled")).toHaveLength(1);
+    const { amountSen } = (await service.get(aina, id)) as ExpenseClaim;
+    const history = await service.history(aina, id);
+    expect(history).toHaveLength(2);
+    expect(history[1]?.snapshot).toMatchObject({ amountSen });
   });
 
   it("can't be turned into leave, or leave into a claim", async () => {

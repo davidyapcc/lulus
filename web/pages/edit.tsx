@@ -36,8 +36,13 @@ export function EditRequestPage() {
       <PageTitle>Edit request</PageTitle>
       {error && <Failure error={error} />}
       {!data && !error && <Loading />}
-      {data?.request.kind === "leave" && <LeaveForm existing={data.request} />}
-      {data?.request.kind === "claim" && <ClaimForm existing={data.request} />}
+      {/* A new version starts the form over, so old values are never saved over newer ones. */}
+      {data?.request.kind === "leave" && (
+        <LeaveForm key={data.request.version} existing={data.request} />
+      )}
+      {data?.request.kind === "claim" && (
+        <ClaimForm key={data.request.version} existing={data.request} />
+      )}
     </>
   );
 }
