@@ -12,12 +12,14 @@ Someone who hears about Lulus should be able to try both sides of it, and their 
 - **An agent connects without GitHub if the browser that allows it is in a demo.** The consent page says who it will connect as, and Allow is refused if the browser has changed person since. The token holds that employee's ID instead of a GitHub ID, and has the same one scope, `requests:draft`.
 - **A demo ends 24 hours after it starts.** Sessions and tokens check the time on every call, so they stop at once. A job deletes the data within the next hour, including its audit log.
 - **When a demo has ended, its agent's refresh token is refused** as `invalid_grant`, so the MCP client asks its person to sign in again instead of failing on every call.
-- **Three limits:** starting a demo is limited per IP address, changes are limited per person, and at most 300 demos run at once. Each demo costs database writes, and Cloudflare's free plan has a daily allowance. When it's full, a new visitor is refused. Nobody's running demo is ended early.
+- **Two exact limits on demos:** at most 300 run at once, and at most 20 of them from one IP address. One database statement counts and adds, so demos that start at the same moment can't pass a limit. For IPv6 the first half of the address counts, because one person usually has the whole second half. Each demo costs database writes, and Cloudflare's free plan has a daily allowance. At a limit, a new visitor is refused. Nobody's running demo is ended early.
+- **Two approximate limits on speed:** starting a demo is limited per IP address, and changes are limited per person. They use Cloudflare's rate limits, which a script can pass by opening a new connection for each request, so they only slow someone down.
 - **The GitHub app is optional.** Without it the server offers only demos.
 
 ## Consequences
 
 - The audit log is append-only while a company exists, and goes when a demo's company goes.
-- What a visitor types is stored for up to 25 hours. The page says the company is made up and when it's deleted.
-- The limits slow one person down but don't stop them. At 5 a minute, a single IP address can fill all 300 places in an hour, and then the demo is closed for up to a day.
+- What a visitor types, and the IP address they started from, is stored for up to 25 hours. Cloudflare's database backups keep it for 7 more days on the free plan. The page says the company is made up and when it's deleted.
+- People who share an IP address, such as a class or an office, share its 20 places.
+- One address can't fill all 300 places, but someone with 15 addresses or IPv6 networks can, and one internet connection can come with many IPv6 networks. Then the demo is closed for up to a day.
 - A script that keeps editing in about 20 demos can use up the free plan's daily database writes within minutes. Then all of Lulus stops until 00:00 UTC, not only the demo. We accept that for a showcase with made-up people. Real staff would need the paid plan, which has no daily cut-off.

@@ -8,6 +8,8 @@ import { type Actor, type Channel, RequestService } from "./requests.ts";
 export const DEMO_HOURS = 24;
 /** Each demo costs database writes, and Cloudflare's free plan allows a fixed number a day. */
 export const MAX_DEMOS = 300;
+/** So one address can't take every place. A class or an office can share one, so it isn't tiny. */
+export const MAX_DEMOS_PER_ADDRESS = 20;
 
 const MS_PER_DAY = 86_400_000;
 const MONDAY = 1;
@@ -18,24 +20,39 @@ export interface Demo {
   readonly endsAt: Date;
 }
 
-export async function createDemo(db: D1Database, now: Date): Promise<Demo> {
-  const live = await db
-    .prepare("SELECT count(*) AS live FROM companies WHERE expires_at > ?")
-    .bind(now.toISOString())
-    .first<number>("live");
-  if ((live as number) >= MAX_DEMOS) {
-    throw new RequestError("demo_full", "Too many demos are running. Try again in a few hours.");
-  }
+export async function createDemo(db: D1Database, now: Date, startedFrom: string): Promise<Demo> {
   const companyId = crypto.randomUUID();
   const [aina, bala, mei] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
   const endsAt = new Date(now.getTime() + DEMO_HOURS * 3_600_000);
+  // Counts and adds in one statement, so demos that start at the same moment can't pass the limits.
+  const { meta } = await db
+    .prepare(
+      `INSERT INTO companies (id, name, created_at, expires_at, started_from)
+       SELECT ?1, ?2, ?3, ?4, ?5
+       FROM (SELECT count(*) AS live, count(*) FILTER (WHERE started_from = ?5) AS from_here
+             FROM companies WHERE expires_at > ?3)
+       WHERE live < ?6 AND from_here < ?7`,
+    )
+    .bind(
+      companyId,
+      "Kedai Contoh",
+      now.toISOString(),
+      endsAt.toISOString(),
+      startedFrom,
+      MAX_DEMOS,
+      MAX_DEMOS_PER_ADDRESS,
+    )
+    .run();
+  if (meta.changes === 0) {
+    throw new RequestError(
+      "demo_full",
+      "Too many demos are running, in total or from your network. Try again in a few hours.",
+    );
+  }
   const addEmployee = db.prepare(
     "INSERT INTO employees (id, company_id, name, role, employment_start) VALUES (?, ?, ?, ?, ?)",
   );
   await db.batch([
-    db
-      .prepare("INSERT INTO companies (id, name, created_at, expires_at) VALUES (?, ?, ?, ?)")
-      .bind(companyId, "Kedai Contoh", now.toISOString(), endsAt.toISOString()),
     addEmployee.bind(aina, companyId, "Aina", "employee", "2024-03-01"),
     addEmployee.bind(bala, companyId, "Bala", "employee", "2023-06-15"),
     addEmployee.bind(mei, companyId, "Mei", "manager", "2020-01-01"),
