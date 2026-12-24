@@ -16,7 +16,8 @@ expect() {
   echo "ok: $what"
 }
 
-expect "the web app loads" "<title>Lulus</title>" "$(curl -sS --retry 5 --retry-all-errors "$url/")"
+# A new address answers with an error page for a while. Without -f curl doesn't retry on one.
+expect "the web app loads" "<title>Lulus</title>" "$(curl -sSf --retry 5 --retry-all-errors "$url/")"
 expect "an agent without a token is refused" 401 \
   "$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$url/mcp")"
 expect "the web API needs a session" 401 \
