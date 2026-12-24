@@ -6,7 +6,7 @@
 
 <a href="https://lulus.davidyapcc.workers.dev"><img src="docs/images/demo.gif" width="720" alt="A 25-second demo. Claude saves a leave draft and says that nobody has been asked to approve it yet. Aina opens the draft and submits it. Mei, the manager, approves it. The history lists all three steps, and marks the first as done through an agent."></a>
 
-<sub>The screens are the real app, running locally. The chat is a re-creation with the agent's own words from [a test run](https://github.com/davidyapcc/lulus/actions/runs/51545729199), shortened.</sub>
+<sub>The screens are the real app, running locally. The chat is a re-creation with the agent's own words from [a test run](docs/development.md#the-reply-in-the-clip), shortened.</sub>
 
 ## Why
 

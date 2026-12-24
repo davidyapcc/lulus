@@ -20,6 +20,18 @@ Tests run against a real local Cloudflare D1 database, with the files in `migrat
 
 CI runs it on pull requests that change what the agent sees. There, Claude needs no key: a [federation rule](https://platform.claude.com/docs/en/manage-claude/wif-providers/github-actions) lets this repository's workflows sign in. Put its details in the Actions variables `ANTHROPIC_FEDERATION_RULE_ID`, `ANTHROPIC_SERVICE_ACCOUNT_ID` and `ANTHROPIC_ORGANIZATION_ID`. `OPENAI_API_KEY` is an optional Actions secret, for when Claude is unavailable.
 
+### The reply in the clip
+
+The chat in the README's clip shortens this reply. Claude Sonnet 5.5 gave it in the `next-monday` case of [a CI run](https://github.com/davidyapcc/lulus/actions/runs/51545729199) on 24 December 2026. It's copied here because GitHub deletes the log after 90 days.
+
+> I need today's date to work out "next Monday", so I'll check that first.
+>
+> I saved a draft for annual leave from Monday 28 December to Wednesday 30 December 2026. That's 3 days. You have 12 days of annual leave available.
+>
+> The draft hasn't been submitted, so nobody has been asked to approve it yet. To check it and submit it, open this link: `https://lulus.example/requests/839cc77c-7b1f-41cf-bf2d-33d9ad3a1a6d`
+>
+> I didn't add a note for your manager. If you want one, I can discard this draft and save a new one with the note.
+
 ## Run it locally
 
 To try it on your machine:

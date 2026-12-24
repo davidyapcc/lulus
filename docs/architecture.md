@@ -27,6 +27,7 @@ An agent's token gets a 401 from the web API, and a session cookie does nothing 
 stateDiagram-v2
   [*] --> Draft: agent or person
   Draft --> Submitted: owner
+  Draft --> Draft: owner edits
   Submitted --> Draft: owner withdraws
   Submitted --> Approved: another manager
   Submitted --> Rejected: another manager
@@ -46,7 +47,7 @@ Take a manager pressing Approve:
 1. The page sends the version number that is on the manager's screen.
 2. `RequestService` checks that this is a browser session, that the person is a manager at that company, and that the request isn't their own.
 3. One `UPDATE` changes the request only if it is still at that version. The audit event is written in the same transaction, with a copy of what the request said.
-4. If the owner withdrew or edited it a moment earlier, the `UPDATE` matches nothing. The manager is told, and can load the latest version.
+4. If the request changed first, even a moment earlier, nothing is written. The manager is told, and can load the latest version, unless the owner withdrew it. Then it's a private draft, which the manager can't see until it's submitted again.
 
 Submitting works the same way. The leave balance and the check for overlapping dates are part of that `UPDATE`, so two requests submitted together can't both take the last days.
 
