@@ -8,12 +8,12 @@ import type {
 import { findEmployee, type Identity } from "./core/accounts.ts";
 import { deleteEndedDemos } from "./core/demo.ts";
 import { AUTHORIZE_PATH, agentSignIn, CALLBACK_PATH } from "./http/agent-sign-in.ts";
-import { API_PREFIX, api, DEMO_PATH } from "./http/api.ts";
+import { API_PREFIX, api } from "./http/api.ts";
 import { BROWSER_CALLBACK_PATH, browserSignIn, LOGIN_PATH } from "./http/browser-sign-in.ts";
 import type { GithubApp } from "./http/github.ts";
 import { MCP_PATH, serveMcp, type VerifiedToken } from "./http/mcp-route.ts";
 import { errorPage } from "./http/pages.ts";
-import { tooManyRequests } from "./http/rate-limit.ts";
+import { addressOf, tooManyRequests } from "./http/rate-limit.ts";
 import { SCOPE } from "./http/scope.ts";
 import { readSession } from "./http/sessions.ts";
 
@@ -45,7 +45,6 @@ const ANONYMOUS_COSTS: ReadonlySet<string> = new Set([
   `GET ${AUTHORIZE_PATH}`,
   `POST ${REGISTER_PATH}`,
   `GET ${BROWSER_CALLBACK_PATH}`,
-  `POST ${DEMO_PATH}`,
 ]);
 
 /** The pages where people and agents sign in. */
@@ -134,8 +133,7 @@ export default {
       return Response.redirect(`https://${host}${pathname}${search}`, 308);
     }
     if (ANONYMOUS_COSTS.has(`${request.method} ${pathname}`)) {
-      const ip = request.headers.get("cf-connecting-ip") ?? "unknown";
-      const { success } = await env.SIGN_IN_LIMITER.limit({ key: ip });
+      const { success } = await env.SIGN_IN_LIMITER.limit({ key: addressOf(request) });
       if (!success) return tooManyRequests();
     }
     if (pathname.startsWith(API_PREFIX)) return api.fetch(request, env);

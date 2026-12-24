@@ -198,13 +198,17 @@ describe("the Worker", () => {
   it("limits anonymous requests that cost something, per IP address", async () => {
     const limit = vi.fn(async () => ({ success: false }));
     const limited = workerFetch(testEnv(test, { SIGN_IN_LIMITER: { limit } }));
-    const headers = { "cf-connecting-ip": "203.0.113.7" };
+    const headers = { "cf-connecting-ip": "203.0.113.7", origin: ORIGIN };
     const register = await limited(`${ORIGIN}/oauth/register`, { method: "POST", headers });
     expect(register.status).toBe(429);
-    const demo = await limited(`${ORIGIN}/api/demo`, { method: "POST", headers });
-    expect(demo.status).toBe(429);
+    // The second is another way to write the same path.
+    for (const path of ["/api/demo", "/api/%64emo"]) {
+      const demo = await limited(`${ORIGIN}${path}`, { method: "POST", headers });
+      expect(demo.status).toBe(429);
+    }
     expect((await limited(`${ORIGIN}/authorize`)).status).toBe(429);
     expect(limit.mock.calls).toEqual([
+      [{ key: "203.0.113.7" }],
       [{ key: "203.0.113.7" }],
       [{ key: "203.0.113.7" }],
       [{ key: "unknown" }],

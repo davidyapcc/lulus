@@ -16,7 +16,7 @@ import {
   type LeaveRequest,
   RequestService,
 } from "../core/requests.ts";
-import { tooManyRequests } from "./rate-limit.ts";
+import { addressOf, tooManyRequests } from "./rate-limit.ts";
 import {
   endSession,
   readSession,
@@ -26,7 +26,6 @@ import {
 } from "./sessions.ts";
 
 export const API_PREFIX = "/api/";
-export const DEMO_PATH = "/api/demo";
 
 // What the API sends. The web app imports these types.
 export interface Me {
@@ -103,7 +102,11 @@ const person = z.strictObject({ employeeId: z.string() });
 const year = z.coerce.number().int().min(2000).max(2100);
 
 interface ApiEnv {
-  Bindings: { readonly DB: D1Database; readonly PERSON_LIMITER: RateLimit };
+  Bindings: {
+    readonly DB: D1Database;
+    readonly PERSON_LIMITER: RateLimit;
+    readonly SIGN_IN_LIMITER: RateLimit;
+  };
   Variables: { readonly session: Session; readonly service: RequestService };
 }
 
@@ -121,8 +124,10 @@ api.use(async (c, next) => {
 
 /** The one route that needs no session: it starts one, in a demo company made for this visitor. */
 api.post("/demo", async (c) => {
+  const address = addressOf(c.req.raw);
+  if (!(await c.env.SIGN_IN_LIMITER.limit({ key: address })).success) return tooManyRequests();
   const now = new Date();
-  const { employeeId, endsAt } = await createDemo(c.env.DB, now);
+  const { employeeId, endsAt } = await createDemo(c.env.DB, now, address);
   c.header("set-cookie", await startSession(c.env.DB, employeeId, now, endsAt));
   return c.body(null, 204);
 });

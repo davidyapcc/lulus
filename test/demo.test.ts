@@ -1,6 +1,12 @@
 import type { D1Database, D1PreparedStatement } from "@cloudflare/workers-types";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { createDemo, DEMO_HOURS, deleteEndedDemos, MAX_DEMOS } from "../src/core/demo.ts";
+import {
+  createDemo,
+  DEMO_HOURS,
+  deleteEndedDemos,
+  MAX_DEMOS,
+  MAX_DEMOS_PER_ADDRESS,
+} from "../src/core/demo.ts";
 import type { AnyRequest, LeaveRequest, Me } from "../src/http/api.ts";
 import worker, { type Env } from "../src/worker.ts";
 import {
@@ -31,7 +37,7 @@ afterAll(() => test.dispose());
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   visitor = new Browser(fetch);
-  expect((await post("/demo")).status).toBe(204);
+  expect((await start()).status).toBe(204);
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -45,6 +51,19 @@ const post = (path: string, body: object = {}, browser = visitor) =>
     headers: { origin: ORIGIN },
     body: JSON.stringify(body),
   });
+/** Everyone comes from an address of their own, unless a test says otherwise. */
+const start = (address: string = crypto.randomUUID(), browser = visitor) =>
+  browser.open(`${ORIGIN}/api/demo`, {
+    method: "POST",
+    headers: { origin: ORIGIN, "cf-connecting-ip": address },
+  });
+/** How many of these demos start when they're all asked for at the same moment. */
+const startedOf = async (addresses: readonly string[]) => {
+  const responses = await Promise.all(addresses.map((each) => start(each, new Browser(fetch))));
+  const refused = responses.filter(({ status }) => status !== 204);
+  expect(refused.every(({ status }) => status === 503)).toBe(true);
+  return responses.length - refused.length;
+};
 const get = async <T>(path: string, browser = visitor) =>
   (await (await browser.open(`${ORIGIN}/api${path}`)).json()) as T;
 const personIn = async (name: string) =>
@@ -76,7 +95,7 @@ describe("a demo", () => {
 
   it("is private to its visitor", async () => {
     const other = new Browser(fetch);
-    await post("/demo", {}, other);
+    await start(undefined, other);
     const [draft] = (await get<LeaveRequest[]>("/requests")) as [LeaveRequest];
     expect((await other.open(`${ORIGIN}/api/requests/${draft.id}`)).status).toBe(404);
     const employeeId = await personIn("Mei");
@@ -88,7 +107,7 @@ describe("a demo", () => {
     ["a weekend", "2026-08-16", "2026-09-14"],
     ["a day whose fifth week crosses into a new year", "2024-11-25", "2025-01-06"],
   ])("can start on %s", async (_label, day, firstDay) => {
-    const { employeeId } = await createDemo(test.db, new Date(`${day}T04:00:00Z`));
+    const { employeeId } = await createDemo(test.db, new Date(`${day}T04:00:00Z`), "x");
     const start = await test.db
       .prepare(
         `SELECT d.start_date FROM leave_details d JOIN requests r ON r.id = d.request_id
@@ -99,17 +118,38 @@ describe("a demo", () => {
     expect(start).toBe(firstDay);
   });
 
-  it("is refused when too many are running", async () => {
+  it("is refused when too many are running, even if they all start at once", async () => {
     const at = AFTER_DEMO.toISOString();
+    const free = 2;
     await test.db
       .prepare(
-        `WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
-         INSERT INTO companies (id, name, created_at, expires_at) SELECT 'full-' || i, 'x', ?, ? FROM n`,
+        `WITH RECURSIVE n (i) AS (
+           SELECT count(*) + 1 FROM companies WHERE expires_at > ?1
+           UNION ALL SELECT i + 1 FROM n WHERE i < ?2
+         )
+         INSERT INTO companies (id, name, created_at, expires_at) SELECT 'full-' || i, 'x', ?3, ?3 FROM n`,
       )
-      .bind(MAX_DEMOS, at, at)
+      .bind(NOW.toISOString(), MAX_DEMOS - free, at)
       .run();
-    expect((await post("/demo", {}, new Browser(fetch))).status).toBe(503);
+    const started = await startedOf(["a", "b", "c", "d", "e", "f"]);
     await test.db.prepare("DELETE FROM companies WHERE id LIKE 'full-%'").run();
+    expect(started).toBe(free);
+  });
+
+  it("is refused when one address has started too many, until those have ended", async () => {
+    const office = "203.0.113.7";
+    const tooMany = Array<string>(MAX_DEMOS_PER_ADDRESS + 5).fill(office);
+    expect(await startedOf(tooMany)).toBe(MAX_DEMOS_PER_ADDRESS);
+    expect(await startedOf([office, "203.0.113.8"])).toBe(1);
+    vi.setSystemTime(AFTER_DEMO);
+    expect(await startedOf([office])).toBe(1);
+  });
+
+  it("counts every IPv6 address of one network as the same", async () => {
+    const network = Array.from({ length: MAX_DEMOS_PER_ADDRESS }, (_, i) => `2001:db8::${i + 1}`);
+    expect(await startedOf(network)).toBe(MAX_DEMOS_PER_ADDRESS);
+    expect(await startedOf(["2001:db8:0:0:a:b:c:d"])).toBe(0);
+    expect(await startedOf(["2001:db8:0:1::1"])).toBe(1);
   });
 });
 
@@ -173,7 +213,7 @@ describe("a visitor's agent", () => {
     const stranger = new Browser(fetch);
     const { authorizeUrl } = await startSignIn(fetch);
     const page = await stranger.open(authorizeUrl);
-    await post("/demo", {}, stranger);
+    await start(undefined, stranger);
     expect((await stranger.answer(page, "approve")).status).toBe(409);
   });
 
@@ -220,8 +260,8 @@ describe("the hourly clean-up", () => {
 
     const { aina } = await addCompany(test.db);
     await serviceAt(test.db, NOW).draftLeave(aina, THREE_DAYS);
-    await createDemo(test.db, NOW);
-    await createDemo(test.db, new Date(NOW.getTime() + 1));
+    await createDemo(test.db, NOW, "x");
+    await createDemo(test.db, new Date(NOW.getTime() + 1), "x");
     await worker.scheduled({}, env);
 
     const added = (await Promise.all(tables.map(countIn))).map(
@@ -235,7 +275,7 @@ describe("the hourly clean-up", () => {
   it("doesn't read more as other companies' history grows", async () => {
     await deleteEndedDemos(test.db, AFTER_DEMO);
     const rowsRead = async () => {
-      await createDemo(test.db, NOW);
+      await createDemo(test.db, NOW, "x");
       let read = 0;
       const metered = {
         prepare: (sql: string) => test.db.prepare(sql),
