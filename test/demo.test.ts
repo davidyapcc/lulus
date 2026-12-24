@@ -1,7 +1,7 @@
 import type { D1Database, D1PreparedStatement } from "@cloudflare/workers-types";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDemo, DEMO_HOURS, deleteEndedDemos, MAX_DEMOS } from "../src/core/demo.ts";
-import type { LeaveRequest, Me } from "../src/http/api.ts";
+import type { AnyRequest, LeaveRequest, Me } from "../src/http/api.ts";
 import worker, { type Env } from "../src/worker.ts";
 import {
   Browser,
@@ -58,7 +58,11 @@ describe("a demo", () => {
     const [draft] = await get<LeaveRequest[]>("/requests");
     expect(draft).toMatchObject({ status: "draft", noteChannel: "agent" });
     expect((await become("Mei")).status).toBe(204);
-    expect(await get<LeaveRequest[]>("/queue")).toMatchObject([{ employeeName: "Bala" }]);
+    const queue = await get<AnyRequest[]>("/queue");
+    expect(queue.map((r) => `${r.employeeName}: ${r.kind}`).sort()).toEqual([
+      "Bala: claim",
+      "Bala: leave",
+    ]);
   });
 
   it("lets one visitor submit as the employee and approve as the manager", async () => {
@@ -126,7 +130,7 @@ describe("a visitor's agent", () => {
     await client.callTool({ name: "draft_leave_request", arguments: { ...THREE_DAYS } });
     expect(await get<LeaveRequest[]>("/requests")).toHaveLength(2);
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(4);
+    expect(tools).toHaveLength(5);
     await client.close();
     expect(github).toHaveLength(0);
   });
@@ -204,7 +208,14 @@ describe("the hourly clean-up", () => {
   it("deletes everything in a demo that has ended, and nothing else", async () => {
     vi.setSystemTime(AFTER_DEMO);
     await deleteEndedDemos(test.db, AFTER_DEMO);
-    const tables = ["companies", "employees", "requests", "leave_details", "audit_events"];
+    const tables = [
+      "companies",
+      "employees",
+      "requests",
+      "leave_details",
+      "claim_details",
+      "audit_events",
+    ];
     const before = await Promise.all(tables.map(countIn));
 
     const { aina } = await addCompany(test.db);
@@ -217,7 +228,7 @@ describe("the hourly clean-up", () => {
       (n, i) => Number(n) - Number(before[i]),
     );
     // The real company with its draft, and the demo with a millisecond left.
-    expect(added).toEqual([2, 7, 3, 3, 4]);
+    expect(added).toEqual([2, 7, 4, 3, 1, 6]);
     expect((await visitor.open(`${ORIGIN}/api/me`)).status).toBe(401);
   });
 

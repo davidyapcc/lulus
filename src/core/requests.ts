@@ -1,9 +1,11 @@
 // The one place a request is read or changed. Both the MCP server and the web API call this, so
 // neither can skip a rule. See docs/adr/0001-approval-boundary.md.
 import type { D1Database, D1PreparedStatement } from "@cloudflare/workers-types";
+import { claimProblem, EXPENSE_CATEGORIES, type ExpenseCategory } from "./claim-policy.ts";
 import { malaysiaDateOf, parseDate, workingDays, yearOf } from "./dates.ts";
 import { RequestError } from "./errors.ts";
 import { entitledDays, LEAVE_TYPES, type LeaveType } from "./leave-policy.ts";
+import { parseRinggit, ringgitOf } from "./money.ts";
 import { parseNote } from "./note.ts";
 
 /** How a change arrived: through an agent's MCP token, or from a person signed in to the web app. */
@@ -25,21 +27,48 @@ export interface LeaveInput {
   readonly note?: string;
 }
 
-export interface LeaveRequest {
+export interface ClaimInput {
+  readonly category: ExpenseCategory;
+  /** The day the money was spent. */
+  readonly spentOn: string;
+  /** In ringgit, such as "45.90". */
+  readonly amount: string;
+  /** What it was for. A claim has no receipt, so this is all the manager has to go on. */
+  readonly note: string;
+}
+
+interface LeaveDetails {
+  readonly kind: "leave";
+  readonly leaveType: LeaveType;
+  readonly startDate: string;
+  readonly endDate: string;
+  /** Working days, counted by the server. */
+  readonly days: number;
+}
+
+interface ClaimDetails {
+  readonly kind: "claim";
+  readonly category: ExpenseCategory;
+  readonly spentOn: string;
+  readonly amountSen: number;
+}
+
+/** What every request has, whatever it asks for. */
+interface RequestBase {
   readonly id: string;
   readonly employeeId: string;
   readonly employeeName: string;
   readonly status: RequestStatus;
   readonly version: number;
-  readonly leaveType: LeaveType;
-  readonly startDate: string;
-  readonly endDate: string;
-  readonly days: number;
   readonly note: string;
   readonly noteChannel: Channel;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
+
+export type LeaveRequest = RequestBase & LeaveDetails;
+export type ExpenseClaim = RequestBase & ClaimDetails;
+export type AnyRequest = LeaveRequest | ExpenseClaim;
 
 export interface LeaveBalance {
   readonly leaveType: LeaveType;
@@ -62,7 +91,7 @@ export interface AuditEvent {
   readonly toStatus: RequestStatus;
   readonly reason: string | null;
   /** What the request said at this version. */
-  readonly snapshot: Pick<LeaveRequest, "leaveType" | "startDate" | "endDate" | "days" | "note">;
+  readonly snapshot: (LeaveDetails | ClaimDetails) & { readonly note: string };
   readonly at: string;
 }
 
@@ -80,12 +109,12 @@ interface Change {
   readonly reason?: string;
   readonly decidedBy?: string;
   /** New content, when the change is an edit. */
-  readonly content?: LeaveContent;
+  readonly content?: Content;
   /** An extra condition the database checks in the same statement as the write. */
   readonly guard?: { readonly sql: string; readonly params: readonly (string | number)[] };
 }
 
-type LeaveContent = Required<LeaveInput> & { readonly days: number };
+type Content = (LeaveDetails | ClaimDetails) & { readonly note: string };
 
 /**
  * A new draft is refused once a person has this many. A draft holds no days, so nothing else would
@@ -93,13 +122,31 @@ type LeaveContent = Required<LeaveInput> & { readonly days: number };
  */
 export const MAX_DRAFTS = 50;
 
+/** LeaveDetails or ClaimDetails as JSON, for a query with DETAILS_JOINS. */
+const DETAILS = `
+  CASE WHEN c.request_id IS NULL
+    THEN json_object('kind', 'leave', 'leaveType', l.leave_type, 'startDate', l.start_date,
+      'endDate', l.end_date, 'days', l.days)
+    ELSE json_object('kind', 'claim', 'category', c.category, 'spentOn', c.spent_on,
+      'amountSen', c.amount_sen)
+  END`;
+const DETAILS_JOINS = `
+  LEFT JOIN leave_details l ON l.request_id = r.id
+  LEFT JOIN claim_details c ON c.request_id = r.id`;
+
 const SELECT_REQUEST = `
   SELECT r.id, r.employee_id AS employeeId, e.name AS employeeName, r.status, r.version,
-    d.leave_type AS leaveType, d.start_date AS startDate, d.end_date AS endDate, d.days,
-    r.note, r.note_channel AS noteChannel, r.created_at AS createdAt, r.updated_at AS updatedAt
+    r.note, r.note_channel AS noteChannel, r.created_at AS createdAt, r.updated_at AS updatedAt,
+    ${DETAILS} AS details
   FROM requests r
   JOIN employees e ON e.id = r.employee_id
-  JOIN leave_details d ON d.request_id = r.id`;
+  ${DETAILS_JOINS}`;
+
+type RequestRow = RequestBase & { readonly details: string };
+
+function requestOf({ details, ...base }: RequestRow): AnyRequest {
+  return { ...base, ...(JSON.parse(details) as LeaveDetails | ClaimDetails) };
+}
 
 /** Days in an employee's requests that count against a year's balance. Submitted days are held. */
 const USED_DAYS = `
@@ -143,19 +190,19 @@ export class RequestService {
   }
 
   /** The actor's own requests, newest first. Discarded drafts are left out. */
-  async listOwn(actor: Actor): Promise<LeaveRequest[]> {
+  async listOwn(actor: Actor): Promise<AnyRequest[]> {
     const { results } = await this.#db
       .prepare(
         `${SELECT_REQUEST} WHERE r.employee_id = ? AND r.company_id = ? AND r.status <> 'discarded'
          ORDER BY r.created_at DESC, r.id`,
       )
       .bind(actor.employeeId, actor.companyId)
-      .all<LeaveRequest>();
-    return results;
+      .all<RequestRow>();
+    return results.map(requestOf);
   }
 
   /** Requests waiting for this manager, oldest first. Their own are left out: they can't decide them. */
-  async listToDecide(actor: Actor): Promise<LeaveRequest[]> {
+  async listToDecide(actor: Actor): Promise<AnyRequest[]> {
     await this.#requireManager(actor);
     const { results } = await this.#db
       .prepare(
@@ -163,19 +210,20 @@ export class RequestService {
          ORDER BY r.updated_at, r.id`,
       )
       .bind(actor.companyId, actor.employeeId)
-      .all<LeaveRequest>();
-    return results;
+      .all<RequestRow>();
+    return results.map(requestOf);
   }
 
   /**
    * One request. An employee sees their own. A manager in the browser also sees the company's, once
    * submitted. Anything else is "not found", so an ID reveals nothing.
    */
-  async get(actor: Actor, id: string): Promise<LeaveRequest> {
-    const request = await this.#db
+  async get(actor: Actor, id: string): Promise<AnyRequest> {
+    const row = await this.#db
       .prepare(`${SELECT_REQUEST} WHERE r.id = ? AND r.company_id = ?`)
       .bind(id, actor.companyId)
-      .first<LeaveRequest>();
+      .first<RequestRow>();
+    const request = row && requestOf(row);
     if (
       request &&
       (request.employeeId === actor.employeeId || (await this.#canReview(actor, request)))
@@ -203,9 +251,19 @@ export class RequestService {
     return results.map((event) => ({ ...event, snapshot: JSON.parse(event.snapshot) }));
   }
 
-  /** Saves a draft. This and discarding one are the only changes an agent can make. */
+  /** Saves a leave draft. Saving and discarding drafts are the only changes an agent can make. */
   async draftLeave(actor: Actor, input: LeaveInput): Promise<LeaveRequest> {
     const content = this.#parseLeave(await this.#employee(actor), input);
+    return (await this.#draft(actor, content)) as LeaveRequest;
+  }
+
+  /** Saves a draft expense claim. */
+  async draftClaim(actor: Actor, input: ClaimInput): Promise<ExpenseClaim> {
+    const content = this.#parseClaim(await this.#employee(actor), input);
+    return (await this.#draft(actor, content)) as ExpenseClaim;
+  }
+
+  async #draft(actor: Actor, content: Content): Promise<AnyRequest> {
     // shortcut: counted before the write, so drafts saved at the same moment can pass the cap by a
     // few. Move the count into the INSERT if the cap ever has to be exact.
     const drafts = await this.#db
@@ -229,12 +287,7 @@ export class RequestService {
            VALUES (?, ?, ?, 'draft', 1, ?, ?, ?, ?, ?)`,
         )
         .bind(id, actor.companyId, actor.employeeId, eventId, content.note, actor.channel, at, at),
-      this.#db
-        .prepare(
-          `INSERT INTO leave_details (request_id, leave_type, start_date, end_date, days)
-           VALUES (?, ?, ?, ?, ?)`,
-        )
-        .bind(id, content.leaveType, content.startDate, content.endDate, content.days),
+      this.#insertDetails(id, content),
       this.#auditStatement(actor, id, eventId, "draft", null),
     ]);
     return this.get(actor, id);
@@ -246,21 +299,36 @@ export class RequestService {
     id: string,
     version: number,
     input: LeaveInput,
-  ): Promise<LeaveRequest> {
-    requireBrowser(actor);
-    const request = await this.#own(actor, id, version, ["draft", "rejected"]);
+  ): Promise<AnyRequest> {
+    const request = await this.#ownToEdit(actor, id, version, "leave");
     const content = this.#parseLeave(await this.#employee(actor), input);
     return this.#change(actor, request, { action: "edit", toStatus: "draft", content });
   }
 
-  /** Sends a draft to the managers and holds its days. */
-  async submit(actor: Actor, id: string, version: number): Promise<LeaveRequest> {
+  /** The same for an expense claim. */
+  async editClaim(
+    actor: Actor,
+    id: string,
+    version: number,
+    input: ClaimInput,
+  ): Promise<AnyRequest> {
+    const request = await this.#ownToEdit(actor, id, version, "claim");
+    const content = this.#parseClaim(await this.#employee(actor), input);
+    return this.#change(actor, request, { action: "edit", toStatus: "draft", content });
+  }
+
+  /** Sends a draft to the managers. Leave holds its days from then on. */
+  async submit(actor: Actor, id: string, version: number): Promise<AnyRequest> {
     requireBrowser(actor);
     const request = await this.#own(actor, id, version, ["draft"]);
-    const { leaveType, startDate, endDate, days } = request;
     const employee = await this.#employee(actor);
-    // A draft can sit until its dates have passed, so they're checked again.
+    // A draft can sit until its dates are no longer allowed, so they're checked again.
+    if (request.kind === "claim") {
+      this.#parseClaim(employee, { ...request, amount: ringgitOf(request.amountSen) });
+      return this.#change(actor, request, { action: "submit", toStatus: "submitted" });
+    }
     this.#parseLeave(employee, request);
+    const { leaveType, startDate, endDate, days } = request;
     const year = yearOf(startDate);
     const entitled = entitledDays(leaveType, employee.employmentStart, year);
     // Checked inside the write, so two requests submitted at once can't both take the last days.
@@ -278,8 +346,8 @@ export class RequestService {
     });
   }
 
-  /** Takes a submitted request back to draft, which releases its days. */
-  async withdraw(actor: Actor, id: string, version: number): Promise<LeaveRequest> {
+  /** Takes a submitted request back to draft, which releases any leave days. */
+  async withdraw(actor: Actor, id: string, version: number): Promise<AnyRequest> {
     requireBrowser(actor);
     const request = await this.#own(actor, id, version, ["submitted"]);
     return this.#change(actor, request, { action: "withdraw", toStatus: "draft" });
@@ -294,12 +362,7 @@ export class RequestService {
   }
 
   /** Approves or rejects the exact version of the request that the manager was shown. */
-  async decide(
-    actor: Actor,
-    id: string,
-    version: number,
-    decision: Decision,
-  ): Promise<LeaveRequest> {
+  async decide(actor: Actor, id: string, version: number, decision: Decision): Promise<AnyRequest> {
     await this.#requireManager(actor);
     const request = await this.get(actor, id);
     if (request.employeeId === actor.employeeId) {
@@ -334,7 +397,7 @@ export class RequestService {
    * version in the WHERE clause is what makes a change apply only to what the caller saw: if anyone
    * changed the request first, nothing is written.
    */
-  async #change(actor: Actor, seen: LeaveRequest, change: Change): Promise<LeaveRequest> {
+  async #change(actor: Actor, seen: AnyRequest, change: Change): Promise<AnyRequest> {
     const eventId = crypto.randomUUID();
     const { content, guard } = change;
     const [update] = await this.#db.batch([
@@ -363,17 +426,41 @@ export class RequestService {
     const after = await this.#db
       .prepare(`${SELECT_REQUEST} WHERE r.id = ?`)
       .bind(seen.id)
-      .first<LeaveRequest>();
-    return after as LeaveRequest;
+      .first<RequestRow>();
+    return requestOf(after as RequestRow);
   }
 
-  #updateDetails(id: string, eventId: string, content: LeaveContent): D1PreparedStatement {
-    return this.#db
-      .prepare(
-        `UPDATE leave_details SET leave_type = ?, start_date = ?, end_date = ?, days = ?
-         WHERE request_id = (SELECT id FROM requests WHERE id = ? AND last_event_id = ?)`,
-      )
-      .bind(content.leaveType, content.startDate, content.endDate, content.days, id, eventId);
+  #insertDetails(id: string, content: Content): D1PreparedStatement {
+    return content.kind === "leave"
+      ? this.#db
+          .prepare(
+            `INSERT INTO leave_details (request_id, leave_type, start_date, end_date, days)
+             VALUES (?, ?, ?, ?, ?)`,
+          )
+          .bind(id, content.leaveType, content.startDate, content.endDate, content.days)
+      : this.#db
+          .prepare(
+            `INSERT INTO claim_details (request_id, category, spent_on, amount_sen)
+             VALUES (?, ?, ?, ?)`,
+          )
+          .bind(id, content.category, content.spentOn, content.amountSen);
+  }
+
+  /** Goes with the change identified by eventId. If that wasn't written, neither is this. */
+  #updateDetails(id: string, eventId: string, content: Content): D1PreparedStatement {
+    const where = "request_id = (SELECT id FROM requests WHERE id = ? AND last_event_id = ?)";
+    return content.kind === "leave"
+      ? this.#db
+          .prepare(
+            `UPDATE leave_details SET leave_type = ?, start_date = ?, end_date = ?, days = ?
+             WHERE ${where}`,
+          )
+          .bind(content.leaveType, content.startDate, content.endDate, content.days, id, eventId)
+      : this.#db
+          .prepare(
+            `UPDATE claim_details SET category = ?, spent_on = ?, amount_sen = ? WHERE ${where}`,
+          )
+          .bind(content.category, content.spentOn, content.amountSen, id, eventId);
   }
 
   /** Logs the change identified by eventId. If that change wasn't written, this writes nothing. */
@@ -390,22 +477,21 @@ export class RequestService {
         `INSERT INTO audit_events (id, request_id, version, actor_id, channel, action, from_status,
            to_status, reason, snapshot, at)
          SELECT r.last_event_id, r.id, r.version, ?, ?, ?, ?, r.status, ?,
-           json_object('leaveType', d.leave_type, 'startDate', d.start_date, 'endDate', d.end_date,
-             'days', d.days, 'note', r.note),
-           r.updated_at
-         FROM requests r JOIN leave_details d ON d.request_id = r.id
+           json_set(${DETAILS}, '$.note', r.note), r.updated_at
+         FROM requests r ${DETAILS_JOINS}
          WHERE r.id = ? AND r.last_event_id = ?`,
       )
       .bind(actor.employeeId, actor.channel, action, fromStatus, reason ?? null, id, eventId);
   }
 
   /** Works out why a write matched nothing: the request moved on, or submitting it broke a rule. */
-  async #refusal(actor: Actor, seen: LeaveRequest): Promise<RequestError> {
+  async #refusal(actor: Actor, seen: AnyRequest): Promise<RequestError> {
     const current = await this.#db
       .prepare("SELECT version FROM requests WHERE id = ?")
       .bind(seen.id)
       .first<{ version: number }>();
-    if (current?.version !== seen.version) return staleVersion();
+    // Only submitting leave has rules inside the write.
+    if (seen.kind === "claim" || current?.version !== seen.version) return staleVersion();
     const overlap = await this.#db
       .prepare(OVERLAPPING_LEAVE)
       .bind(actor.employeeId, seen.endDate, seen.startDate)
@@ -425,7 +511,7 @@ export class RequestService {
   }
 
   /** Checks leave dates and works out the working days. The caller never supplies the day count. */
-  #parseLeave(employee: Employee, input: LeaveInput): LeaveContent {
+  #parseLeave(employee: Employee, input: LeaveInput): Content & LeaveDetails {
     if (!LEAVE_TYPES.includes(input.leaveType)) {
       throw new RequestError(
         "invalid_input",
@@ -442,7 +528,25 @@ export class RequestService {
       throw new RequestError("invalid_input", "Those dates are all on a weekend.");
     }
     const note = parseNote(input.note ?? "", "The note");
-    return { leaveType: input.leaveType, startDate, endDate, note, days };
+    return { kind: "leave", leaveType: input.leaveType, startDate, endDate, days, note };
+  }
+
+  #parseClaim(employee: Employee, input: ClaimInput): Content & ClaimDetails {
+    const { category } = input;
+    if (!EXPENSE_CATEGORIES.includes(category)) {
+      throw new RequestError(
+        "invalid_input",
+        `The category must be one of: ${EXPENSE_CATEGORIES.join(", ")}.`,
+      );
+    }
+    const spentOn = parseDate(input.spentOn, "The date");
+    const amountSen = parseRinggit(input.amount, "The amount");
+    const today = malaysiaDateOf(this.#now());
+    const problem = claimProblem({ amountSen, spentOn }, employee.employmentStart, today);
+    if (problem) throw new RequestError("invalid_input", problem);
+    const note = parseNote(input.note, "The note");
+    if (note === "") throw new RequestError("invalid_input", "Say what the money was for.");
+    return { kind: "claim", category, spentOn, amountSen, note };
   }
 
   async #employee(actor: Actor): Promise<Employee> {
@@ -464,10 +568,24 @@ export class RequestService {
     }
   }
 
-  async #canReview(actor: Actor, request: LeaveRequest): Promise<boolean> {
+  async #canReview(actor: Actor, request: AnyRequest): Promise<boolean> {
     if (actor.channel !== "browser") return false;
     if (request.status === "draft" || request.status === "discarded") return false;
     return (await this.#employee(actor)).role === "manager";
+  }
+
+  async #ownToEdit(
+    actor: Actor,
+    id: string,
+    version: number,
+    kind: AnyRequest["kind"],
+  ): Promise<AnyRequest> {
+    requireBrowser(actor);
+    const request = await this.#own(actor, id, version, ["draft", "rejected"]);
+    if (request.kind !== kind) {
+      throw new RequestError("invalid_input", "Leave can't be turned into a claim, or back.");
+    }
+    return request;
   }
 
   async #own(
@@ -475,7 +593,7 @@ export class RequestService {
     id: string,
     version: number,
     from: readonly RequestStatus[],
-  ): Promise<LeaveRequest> {
+  ): Promise<AnyRequest> {
     const request = await this.get(actor, id);
     if (request.employeeId !== actor.employeeId) {
       throw new RequestError("not_found", "You have no request with that ID.");
@@ -495,7 +613,7 @@ function requireBrowser(actor: Actor): void {
 }
 
 function requireCurrent(
-  request: LeaveRequest,
+  request: AnyRequest,
   version: number,
   from: readonly RequestStatus[],
 ): void {

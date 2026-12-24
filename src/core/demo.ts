@@ -55,6 +55,13 @@ export async function createDemo(db: D1Database, now: Date): Promise<Demo> {
     note: "Cousin's wedding in Ipoh",
   });
   await service.submit(as(bala, "browser"), draft.id, draft.version);
+  const claim = await service.draftClaim(as(bala, "agent"), {
+    category: "meals",
+    spentOn: malaysiaDateOf(new Date(now.getTime() - 3 * MS_PER_DAY)),
+    amount: "86.40",
+    note: "Lunch with a supplier in Shah Alam",
+  });
+  await service.submit(as(bala, "browser"), claim.id, claim.version);
   return { employeeId: aina, endsAt };
 }
 
@@ -68,6 +75,7 @@ export async function deleteEndedDemos(db: D1Database, now: Date): Promise<void>
          (SELECT id FROM employees WHERE company_id IN (${ended}))`,
       `DELETE FROM audit_events WHERE request_id IN (${requests})`,
       `DELETE FROM leave_details WHERE request_id IN (${requests})`,
+      `DELETE FROM claim_details WHERE request_id IN (${requests})`,
       `DELETE FROM requests WHERE company_id IN (${ended})`,
       `DELETE FROM employees WHERE company_id IN (${ended})`,
       "DELETE FROM companies WHERE expires_at <= ?",

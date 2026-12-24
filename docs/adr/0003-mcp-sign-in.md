@@ -11,7 +11,7 @@ The approval boundary (ADR 0001) depends on knowing who is behind an MCP call, a
 - **An employee is linked to a GitHub ID, not a login.** Logins can be renamed and then taken by someone else.
 - **An account that isn't linked gets no token.** Sign-in ends with an error the MCP client can show.
 - **The employee is looked up on every call.** A token holds only the GitHub ID, so unlinking an account stops its tokens at once instead of when they expire.
-- **There is one scope, `leave:draft`.** Whatever a client asks for, that is what it's granted. No scope exists for submitting or deciding.
+- **There is one scope, `requests:draft`.** Whatever a client asks for, that is what it's granted. No scope exists for submitting or deciding.
 - **Every client needs consent before GitHub.** GitHub knows only Lulus, so it would sign a person in to any MCP client without asking again. The consent page names the client and where access will be sent, and says that it can't submit or approve.
 - **A tool refuses arguments it doesn't know.** An agent that sends `status` or `employeeId` gets an error, not a draft that quietly ignored it.
 - **Two rate limits:** per person on `/mcp`, and per IP address on the two requests that write to storage before anyone has signed in. The first counts requests, so a request that carries a batch of tool calls gets only its first one answered.

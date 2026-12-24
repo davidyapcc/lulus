@@ -1,8 +1,8 @@
 import { type ReactNode, useEffect } from "react";
 import { Link } from "react-router";
-import type { LeaveRequest } from "../src/http/api.ts";
+import type { AnyRequest } from "../src/http/api.ts";
 import type { ApiFailure } from "./api.ts";
-import { formatDates, formatDays, LEAVE_NAMES, STATUS_NAMES } from "./format.ts";
+import { formatDate, formatDates, STATUS_NAMES, titleOf } from "./format.ts";
 
 /** A page's heading, which is also its title in the browser tab. */
 export function PageTitle({ children }: { readonly children: string }) {
@@ -12,7 +12,7 @@ export function PageTitle({ children }: { readonly children: string }) {
   return <h1>{children}</h1>;
 }
 
-export function Status({ status }: Pick<LeaveRequest, "status">) {
+export function Status({ status }: Pick<AnyRequest, "status">) {
   return <span className={`status status-${status}`}>{STATUS_NAMES[status]}</span>;
 }
 
@@ -48,7 +48,7 @@ export function RequestList({
   requests,
   showName = false,
 }: {
-  readonly requests: readonly LeaveRequest[];
+  readonly requests: readonly AnyRequest[];
   readonly showName?: boolean;
 }) {
   return (
@@ -58,9 +58,13 @@ export function RequestList({
           <Link to={`/requests/${request.id}`}>
             <span className="request-title">
               {showName && `${request.employeeName}: `}
-              {LEAVE_NAMES[request.leaveType]}, {formatDays(request.days)}
+              {titleOf(request)}
             </span>
-            <span className="quiet">{formatDates(request)}</span>
+            <span className="quiet">
+              {request.kind === "leave"
+                ? formatDates(request)
+                : `Spent on ${formatDate(request.spentOn)}`}
+            </span>
           </Link>
           <Status status={request.status} />
         </li>

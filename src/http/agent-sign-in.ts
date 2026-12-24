@@ -172,7 +172,7 @@ function consentPage(
 <p>Not an employee? <a href="/">Start a demo</a> in this browser first, then connect again.</p>`;
   return page(
     "Connect to Lulus",
-    `<h1>Let ${escapeHtml(details.clientName)} prepare leave for you?</h1>
+    `<h1>Let ${escapeHtml(details.clientName)} prepare requests for you?</h1>
 <p>${publisher} Access will be sent to <strong>${escapeHtml(details.redirectHost)}</strong>.</p>
 ${localWarning}
 <p>It will be able to ${SCOPE_DESCRIPTION}.</p>

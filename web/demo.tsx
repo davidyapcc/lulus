@@ -70,7 +70,7 @@ export function ConnectAgent({ me }: { readonly me: Me }) {
       <pre>{url}</pre>
       <p>In Claude Code:</p>
       <pre>claude mcp add --transport http lulus {url}</pre>
-      <p>Then ask it for some leave, and open the link it gives you.</p>
+      <p>Then ask it to draft some leave or an expense claim, and open the link it gives you.</p>
     </details>
   );
 }

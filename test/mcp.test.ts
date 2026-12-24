@@ -1,7 +1,7 @@
 import type { Client } from "@modelcontextprotocol/client";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { serveMcp } from "../src/http/mcp-route.ts";
-import { MAX_LISTED } from "../src/mcp/leave-tools.ts";
+import { MAX_LISTED } from "../src/mcp/tools.ts";
 import type { Env } from "../src/worker.ts";
 import {
   brokenBinding,
@@ -13,6 +13,7 @@ import {
 } from "./mcp-client.ts";
 import {
   addCompany,
+  LUNCH,
   linkGithub,
   NOW,
   openTestDb,
@@ -61,6 +62,7 @@ describe("the tools an agent gets", () => {
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       "discard_draft",
+      "draft_expense_claim",
       "draft_leave_request",
       "get_leave_balance",
       "list_my_requests",
@@ -68,7 +70,7 @@ describe("the tools an agent gets", () => {
   });
 
   it("tells the agent that a draft is not a request for leave", () => {
-    expect(client.getInstructions()).toContain("never say that leave was requested");
+    expect(client.getInstructions()).toContain("never say that leave or a claim was requested");
   });
 });
 
@@ -113,6 +115,43 @@ describe("draft_leave_request", () => {
   });
 });
 
+describe("draft_expense_claim", () => {
+  const { amount, ...rest } = LUNCH;
+  const claim = { ...rest, amountRinggit: Number(amount) };
+
+  it("saves a draft claim as the signed-in person and returns its link", async () => {
+    const { output } = await call("draft_expense_claim", claim);
+    const [saved] = await serviceAt(test.db).listOwn(company.aina);
+    expect(saved).toMatchObject({ kind: "claim", status: "draft", amountSen: 4590 });
+    expect(output).toMatchObject({
+      request: {
+        ...claim,
+        kind: "claim",
+        status: "draft",
+        reviewUrl: `${ORIGIN}/requests/${saved?.id}`,
+      },
+      nextStep: expect.stringContaining("only a draft"),
+    });
+  });
+
+  it("explains a refusal, so the agent can fix it", async () => {
+    const result = await call("draft_expense_claim", { ...claim, amountRinggit: 45.999 });
+    expect(result).toMatchObject({
+      isError: true,
+      text: "The amount must be in ringgit and sen, such as 45.90.",
+    });
+  });
+
+  it.each([
+    ["no reason", { note: undefined }],
+    ["a status", { status: "approved" }],
+    ["an amount in sen", { amountSen: 4590 }],
+  ])("refuses %s", async (_label, change) => {
+    expect((await call("draft_expense_claim", { ...claim, ...change })).isError).toBe(true);
+    expect(await serviceAt(test.db).listOwn(company.aina)).toEqual([]);
+  });
+});
+
 describe("get_leave_balance", () => {
   it("gives this year's balances and today's date in Malaysia", async () => {
     const { output } = await call("get_leave_balance");
@@ -142,6 +181,20 @@ describe("list_my_requests", () => {
     const { output } = await call("list_my_requests");
     expect(output.requests.map((r: { id: string }) => r.id)).toEqual([mine.id]);
     expect(output.total).toBe(1);
+  });
+
+  it("lists leave and claims together", async () => {
+    const service = serviceAt(test.db);
+    await service.draftLeave(company.aina, THREE_DAYS);
+    await service.draftClaim(company.aina, LUNCH);
+    const { output } = await call("list_my_requests");
+    expect(output.requests).toHaveLength(2);
+    expect(output.requests).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: "leave", days: 3 }),
+        expect.objectContaining({ kind: "claim", amountRinggit: 45.9 }),
+      ]),
+    );
   });
 
   it("filters by status", async () => {
@@ -222,7 +275,7 @@ describe("access", () => {
       { db: test.db, rateLimiter: { limit: async () => ({ success: true }) } },
     );
     expect(response.status).toBe(403);
-    expect(response.headers.get("www-authenticate")).toContain("leave:draft");
+    expect(response.headers.get("www-authenticate")).toContain("requests:draft");
   });
 
   it("stops as soon as the account is unlinked", async () => {

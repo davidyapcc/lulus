@@ -2,7 +2,9 @@
 
 Leave and expense claims where an AI agent can draft, but only a signed-in person can submit and only a manager can approve. *Lulus* is Malay for "approved".
 
-**Status: in development.** Leave works end to end on your own machine: an agent drafts, its owner submits, a manager decides. Expense claims are not built yet.
+**[Try the demo](https://lulus.davidyapcc.workers.dev).** It needs no account.
+
+**Status: in development.** Leave and expense claims work end to end: an agent drafts, its owner submits, a manager decides.
 
 ## The approval boundary
 
@@ -15,7 +17,7 @@ Leave and expense claims where an AI agent can draft, but only a signed-in perso
 | A request is decided once | The same version check, plus one audit event per version |
 | Every change is logged with who, how and what it said | The same transaction as the change, in an append-only table |
 
-Why it works this way: [ADR 0001](docs/adr/0001-approval-boundary.md). How an agent signs in as an employee: [ADR 0003](docs/adr/0003-mcp-sign-in.md). How a person does: [ADR 0004](docs/adr/0004-browser-session.md). How the demo lets one visitor play both sides: [ADR 0005](docs/adr/0005-demo-companies.md). How leave days are worked out, and what isn't covered: [ADR 0002](docs/adr/0002-leave-policy.md). Terms: [CONTEXT.md](CONTEXT.md).
+Why it works this way: [ADR 0001](docs/adr/0001-approval-boundary.md). How an agent signs in as an employee: [ADR 0003](docs/adr/0003-mcp-sign-in.md). How a person does: [ADR 0004](docs/adr/0004-browser-session.md). How the demo lets one visitor play both sides: [ADR 0005](docs/adr/0005-demo-companies.md). How leave days are worked out, and what isn't covered: [ADR 0002](docs/adr/0002-leave-policy.md). The same for claims: [ADR 0006](docs/adr/0006-expense-claims.md). Terms: [CONTEXT.md](CONTEXT.md).
 
 > A demo, not an HR product. Use made-up people only.
 
@@ -24,8 +26,9 @@ Why it works this way: [ADR 0001](docs/adr/0001-approval-boundary.md). How an ag
 | Tool | What it does |
 | --- | --- |
 | `get_leave_balance` | Annual and sick leave for a year, and today's date in Malaysia |
-| `list_my_requests` | The signed-in person's own requests |
+| `list_my_requests` | The signed-in person's own leave requests and expense claims |
 | `draft_leave_request` | Saves a draft and returns a link for the person to review and submit |
+| `draft_expense_claim` | The same, for money spent on work |
 | `discard_draft` | Drops a draft |
 
 There is no tool for submitting, editing, withdrawing, approving or rejecting.
