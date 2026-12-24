@@ -8,6 +8,7 @@ import {
   MAX_DEMOS_PER_ADDRESS,
 } from "../src/core/demo.ts";
 import type { AnyRequest, LeaveRequest, Me } from "../src/http/api.ts";
+import { addressOf } from "../src/http/rate-limit.ts";
 import worker, { type Env } from "../src/worker.ts";
 import {
   Browser,
@@ -64,6 +65,16 @@ const startedOf = async (addresses: readonly string[]) => {
   expect(refused.every(({ status }) => status === 503)).toBe(true);
   return responses.length - refused.length;
 };
+/** Takes places without starting real demos, which is slow. */
+const fillPlaces = (count: number, startedFrom: string | null = null) =>
+  test.db
+    .prepare(
+      `WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?1)
+       INSERT INTO companies (id, name, created_at, expires_at, started_from)
+       SELECT 'full-' || i || coalesce(?2, ''), 'x', ?3, ?3, ?2 FROM n`,
+    )
+    .bind(count, startedFrom, AFTER_DEMO.toISOString())
+    .run();
 const get = async <T>(path: string, browser = visitor) =>
   (await (await browser.open(`${ORIGIN}/api${path}`)).json()) as T;
 const personIn = async (name: string) =>
@@ -119,18 +130,12 @@ describe("a demo", () => {
   });
 
   it("is refused when too many are running, even if they all start at once", async () => {
-    const at = AFTER_DEMO.toISOString();
     const free = 2;
-    await test.db
-      .prepare(
-        `WITH RECURSIVE n (i) AS (
-           SELECT count(*) + 1 FROM companies WHERE expires_at > ?1
-           UNION ALL SELECT i + 1 FROM n WHERE i < ?2
-         )
-         INSERT INTO companies (id, name, created_at, expires_at) SELECT 'full-' || i, 'x', ?3, ?3 FROM n`,
-      )
-      .bind(NOW.toISOString(), MAX_DEMOS - free, at)
-      .run();
+    const running = await test.db
+      .prepare("SELECT count(*) AS n FROM companies WHERE expires_at > ?")
+      .bind(NOW.toISOString())
+      .first<number>("n");
+    await fillPlaces(MAX_DEMOS - free - Number(running));
     const started = await startedOf(["a", "b", "c", "d", "e", "f"]);
     await test.db.prepare("DELETE FROM companies WHERE id LIKE 'full-%'").run();
     expect(started).toBe(free);
@@ -138,17 +143,18 @@ describe("a demo", () => {
 
   it("is refused when one address has started too many, until those have ended", async () => {
     const office = "203.0.113.7";
-    const tooMany = Array<string>(MAX_DEMOS_PER_ADDRESS + 5).fill(office);
-    expect(await startedOf(tooMany)).toBe(MAX_DEMOS_PER_ADDRESS);
+    const free = 2;
+    await fillPlaces(MAX_DEMOS_PER_ADDRESS - free, office);
+    expect(await startedOf([office, office, office, office])).toBe(free);
     expect(await startedOf([office, "203.0.113.8"])).toBe(1);
     vi.setSystemTime(AFTER_DEMO);
     expect(await startedOf([office])).toBe(1);
   });
 
   it("counts every IPv6 address of one network as the same", async () => {
-    const network = Array.from({ length: MAX_DEMOS_PER_ADDRESS }, (_, i) => `2001:db8::${i + 1}`);
-    expect(await startedOf(network)).toBe(MAX_DEMOS_PER_ADDRESS);
-    expect(await startedOf(["2001:db8:0:0:a:b:c:d"])).toBe(0);
+    const from = new Request(ORIGIN, { headers: { "cf-connecting-ip": "2001:db8::1" } });
+    await fillPlaces(MAX_DEMOS_PER_ADDRESS - 1, addressOf(from));
+    expect(await startedOf(["2001:db8::2", "2001:db8:0:0:a:b:c:d"])).toBe(1);
     expect(await startedOf(["2001:db8:0:1::1"])).toBe(1);
   });
 });
