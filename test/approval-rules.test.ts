@@ -1,6 +1,6 @@
 // The approval rules from docs/adr/0001-approval-boundary.md, against a real D1.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import type { Actor, LeaveRequest, RequestService } from "../src/core/requests.ts";
+import type { Actor, AnyRequest, RequestService } from "../src/core/requests.ts";
 import {
   addCompany,
   openTestDb,
@@ -23,7 +23,7 @@ beforeEach(async () => {
   company = await addCompany(testDb.db);
 });
 
-async function submitted(actor: Actor = company.aina): Promise<LeaveRequest> {
+async function submitted(actor: Actor = company.aina): Promise<AnyRequest> {
   const draft = await service.draftLeave(actor, THREE_DAYS);
   return service.submit(actor, draft.id, draft.version);
 }
@@ -209,8 +209,8 @@ describe("rule 5: every change is logged", () => {
       ["submit", "Aina", "browser", "draft", "submitted", null],
       ["reject", "Mei", "browser", "submitted", "rejected", "Stocktake week"],
     ]);
-    expect(history.map((e) => e.snapshot.days)).toEqual([3, 2, 2, 2]);
-    expect(history[0]?.snapshot).toEqual({ ...THREE_DAYS, days: 3 });
+    expect(history[0]?.snapshot).toEqual({ kind: "leave", ...THREE_DAYS, days: 3 });
+    for (const { snapshot } of history.slice(1)) expect(snapshot).toMatchObject({ days: 2 });
     // The note wasn't edited, so it's still labelled as the agent's.
     expect(await service.get(aina, draft.id)).toMatchObject({ noteChannel: "agent" });
     // Once a person rewrites it, it's theirs.

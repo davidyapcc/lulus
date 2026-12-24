@@ -1,18 +1,29 @@
 import { useQuery } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
+import { EXPENSE_CATEGORIES, type ExpenseCategory } from "../../src/core/claim-policy.ts";
 import { LEAVE_TYPES, type LeaveType } from "../../src/core/leave-policy.ts";
+import { ringgitOf } from "../../src/core/money.ts";
 import { MAX_NOTE_LENGTH } from "../../src/core/note.ts";
-import type { LeaveRequest } from "../../src/http/api.ts";
-import { requestQuery, useSaveLeave } from "../api.ts";
-import { LEAVE_NAMES } from "../format.ts";
+import type { AnyRequest, ExpenseClaim, LeaveRequest } from "../../src/http/api.ts";
+import { requestQuery, useSaveRequest } from "../api.ts";
+import { CATEGORY_NAMES, LEAVE_NAMES } from "../format.ts";
 import { Failure, Loading, PageTitle } from "../parts.tsx";
 
-export function NewRequestPage() {
+export function NewLeavePage() {
   return (
     <>
-      <PageTitle>New request</PageTitle>
+      <PageTitle>Ask for leave</PageTitle>
       <LeaveForm />
+    </>
+  );
+}
+
+export function NewClaimPage() {
+  return (
+    <>
+      <PageTitle>Claim an expense</PageTitle>
+      <ClaimForm />
     </>
   );
 }
@@ -25,14 +36,15 @@ export function EditRequestPage() {
       <PageTitle>Edit request</PageTitle>
       {error && <Failure error={error} />}
       {!data && !error && <Loading />}
-      {data && <LeaveForm existing={data.request} />}
+      {data?.request.kind === "leave" && <LeaveForm existing={data.request} />}
+      {data?.request.kind === "claim" && <ClaimForm existing={data.request} />}
     </>
   );
 }
 
 function LeaveForm({ existing }: { readonly existing?: LeaveRequest }) {
   const navigate = useNavigate();
-  const save = useSaveLeave(existing);
+  const save = useSaveRequest(existing);
   const [leaveType, setLeaveType] = useState<LeaveType>(existing?.leaveType ?? "annual");
   const [startDate, setStartDate] = useState(existing?.startDate ?? "");
   const [endDate, setEndDate] = useState(existing?.endDate ?? "");
@@ -41,7 +53,7 @@ function LeaveForm({ existing }: { readonly existing?: LeaveRequest }) {
   function onSubmit(event: FormEvent) {
     event.preventDefault();
     save.mutate(
-      { leaveType, startDate, endDate, note },
+      { leave: { leaveType, startDate, endDate, note } },
       { onSuccess: ({ id }) => navigate(`/requests/${id}`) },
     );
   }
@@ -97,6 +109,91 @@ function LeaveForm({ existing }: { readonly existing?: LeaveRequest }) {
           onChange={(event) => setNote(event.target.value)}
         />
       </label>
+      <SaveDraft save={save} existing={existing} />
+    </form>
+  );
+}
+
+function ClaimForm({ existing }: { readonly existing?: ExpenseClaim }) {
+  const navigate = useNavigate();
+  const save = useSaveRequest(existing);
+  const [category, setCategory] = useState<ExpenseCategory>(existing?.category ?? "travel");
+  const [spentOn, setSpentOn] = useState(existing?.spentOn ?? "");
+  const [amount, setAmount] = useState(existing ? ringgitOf(existing.amountSen) : "");
+  const [note, setNote] = useState(existing?.note ?? "");
+
+  function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    save.mutate(
+      { claim: { category, spentOn, amount, note } },
+      { onSuccess: ({ id }) => navigate(`/requests/${id}`) },
+    );
+  }
+
+  return (
+    <form className="stack" onSubmit={onSubmit}>
+      <fieldset>
+        <legend>Category</legend>
+        {EXPENSE_CATEGORIES.map((each) => (
+          <label key={each} className="choice">
+            <input
+              type="radio"
+              name="category"
+              checked={each === category}
+              onChange={() => setCategory(each)}
+            />
+            {CATEGORY_NAMES[each]}
+          </label>
+        ))}
+      </fieldset>
+      <div className="dates">
+        <label>
+          Amount (RM)
+          <input
+            // Not type="number", which turns some typing mistakes into an empty value.
+            inputMode="decimal"
+            autoComplete="off"
+            placeholder="45.90"
+            required
+            value={amount}
+            onChange={(event) => setAmount(event.target.value)}
+          />
+        </label>
+        <label>
+          Spent on
+          <input
+            type="date"
+            required
+            value={spentOn}
+            onChange={(event) => setSpentOn(event.target.value)}
+          />
+        </label>
+      </div>
+      <label>
+        What it was for
+        <textarea
+          rows={3}
+          required
+          maxLength={MAX_NOTE_LENGTH}
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+        />
+      </label>
+      <SaveDraft save={save} existing={existing} />
+    </form>
+  );
+}
+
+/** The end of either form. */
+function SaveDraft({
+  save,
+  existing,
+}: {
+  readonly save: Pick<ReturnType<typeof useSaveRequest>, "error" | "isPending">;
+  readonly existing: AnyRequest | undefined;
+}) {
+  return (
+    <>
       {save.error && <Failure error={save.error} />}
       <div className="actions">
         <button type="submit" className="primary" disabled={save.isPending}>
@@ -107,6 +204,6 @@ function LeaveForm({ existing }: { readonly existing?: LeaveRequest }) {
         </Link>
       </div>
       <p className="quiet">You can check it on the next page before you submit it.</p>
-    </form>
+    </>
   );
 }

@@ -1,12 +1,19 @@
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
+import { EXPENSE_CATEGORIES, MAX_CLAIM_AGE_DAYS } from "../core/claim-policy.ts";
 import { malaysiaDateOf, yearOf } from "../core/dates.ts";
 import { RequestError } from "../core/errors.ts";
 import { LEAVE_TYPES } from "../core/leave-policy.ts";
 import { MAX_NOTE_LENGTH } from "../core/note.ts";
-import type { Actor, LeaveRequest, RequestService } from "../core/requests.ts";
+import type {
+  Actor,
+  AnyRequest,
+  ExpenseClaim,
+  LeaveRequest,
+  RequestService,
+} from "../core/requests.ts";
 
-export interface LeaveToolsContext {
+export interface ToolsContext {
   readonly service: RequestService;
   /** Always the `agent` channel here, whatever the tools are asked. */
   readonly actor: Actor & { readonly channel: "agent" };
@@ -19,9 +26,11 @@ export interface LeaveToolsContext {
 export const MAX_LISTED = 50;
 
 const NEXT_STEP =
-  "This is only a draft: nobody has been asked for this leave yet. Give the person the reviewUrl, where they can check it and submit it.";
+  "This is only a draft: nobody has been asked to approve it yet. Give the person the reviewUrl, where they can check it and submit it.";
 
 const leaveType = z.enum(LEAVE_TYPES);
+const SEN_PER_RINGGIT = 100;
+
 const date = z.string().describe("A date as YYYY-MM-DD.");
 
 const balance = z.object({
@@ -33,23 +42,35 @@ const balance = z.object({
   available: z.number().describe("Days left. Drafts don't reduce it."),
 });
 
-const request = z.object({
+const base = {
   id: z.string(),
   version: z.number(),
   status: z.enum(["draft", "submitted", "approved", "rejected", "discarded"]),
+  note: z.string(),
+  reviewUrl: z.string().describe("Where the person opens this request in the web app."),
+};
+const leaveRequest = z.object({
+  kind: z.literal("leave"),
+  ...base,
   leaveType,
   startDate: z.string(),
   endDate: z.string(),
   days: z.number().describe("Working days, counted by the server."),
-  note: z.string(),
-  reviewUrl: z.string().describe("Where the person opens this request in the web app."),
 });
+const expenseClaim = z.object({
+  kind: z.literal("claim"),
+  ...base,
+  category: z.enum(EXPENSE_CATEGORIES),
+  spentOn: z.string(),
+  amountRinggit: z.number(),
+});
+const request = z.discriminatedUnion("kind", [leaveRequest, expenseClaim]);
 
 /**
  * The only tools an agent gets. There is none for submitting or deciding, and the service would
  * refuse an agent anyway (docs/adr/0001-approval-boundary.md).
  */
-export function registerLeaveTools(server: McpServer, context: LeaveToolsContext): void {
+export function registerTools(server: McpServer, context: ToolsContext): void {
   const { service, actor, origin, now } = context;
   // The rate limit counts requests, and this server is built for one request. A batch of calls sent
   // as one request would get past the limit, so only its first call is answered.
@@ -61,16 +82,27 @@ export function registerLeaveTools(server: McpServer, context: LeaveToolsContext
     hasAnswered = true;
     return respond(call);
   };
-  const describe = (r: LeaveRequest): z.infer<typeof request> => ({
-    id: r.id,
-    version: r.version,
-    status: r.status,
-    leaveType: r.leaveType,
-    startDate: r.startDate,
-    endDate: r.endDate,
-    days: r.days,
-    note: r.note,
-    reviewUrl: `${origin}/requests/${r.id}`,
+  const describeBase = ({ id, version, status, note }: AnyRequest) => ({
+    id,
+    version,
+    status,
+    note,
+    reviewUrl: `${origin}/requests/${id}`,
+  });
+  const describeLeave = (leave: LeaveRequest): z.infer<typeof leaveRequest> => ({
+    kind: leave.kind,
+    ...describeBase(leave),
+    leaveType: leave.leaveType,
+    startDate: leave.startDate,
+    endDate: leave.endDate,
+    days: leave.days,
+  });
+  const describeClaim = (claim: ExpenseClaim): z.infer<typeof expenseClaim> => ({
+    kind: claim.kind,
+    ...describeBase(claim),
+    category: claim.category,
+    spentOn: claim.spentOn,
+    amountRinggit: claim.amountSen / SEN_PER_RINGGIT,
   });
 
   server.registerTool(
@@ -105,7 +137,7 @@ export function registerLeaveTools(server: McpServer, context: LeaveToolsContext
     "list_my_requests",
     {
       title: "List my requests",
-      description: `The signed-in person's own leave requests, newest first, at most ${MAX_LISTED}. Discarded ones are left out.`,
+      description: `The signed-in person's own leave requests and expense claims, newest first, at most ${MAX_LISTED}. Discarded ones are left out.`,
       inputSchema: z.strictObject({
         status: z
           .enum(["draft", "submitted", "approved", "rejected"])
@@ -124,7 +156,9 @@ export function registerLeaveTools(server: McpServer, context: LeaveToolsContext
           (r) => status === undefined || r.status === status,
         );
         return {
-          requests: matching.slice(0, MAX_LISTED).map(describe),
+          requests: matching
+            .slice(0, MAX_LISTED)
+            .map((r) => (r.kind === "leave" ? describeLeave(r) : describeClaim(r))),
           total: matching.length,
         };
       }),
@@ -150,7 +184,7 @@ export function registerLeaveTools(server: McpServer, context: LeaveToolsContext
           ),
       }),
       outputSchema: z.object({
-        request,
+        request: leaveRequest,
         balance: balance.describe("The balance this leave would come out of."),
         nextStep: z.string(),
       }),
@@ -168,10 +202,48 @@ export function registerLeaveTools(server: McpServer, context: LeaveToolsContext
           ...(note === undefined ? {} : { note }),
         });
         return {
-          request: describe(draft),
+          request: describeLeave(draft),
           balance: await service.balance(actor, draft.leaveType, yearOf(draft.startDate)),
           nextStep: NEXT_STEP,
         };
+      }),
+  );
+
+  server.registerTool(
+    "draft_expense_claim",
+    {
+      title: "Draft an expense claim",
+      description:
+        "Saves a draft claim for money the signed-in person spent on work, and returns a link for them to review and submit it. It does not pay anyone or ask anyone to. One claim is one expense. To change a draft, discard it and save a new one.",
+      inputSchema: z.strictObject({
+        category: z.enum(EXPENSE_CATEGORIES),
+        spentOn: date.describe(
+          `The day the money was spent, as YYYY-MM-DD, at most ${MAX_CLAIM_AGE_DAYS} days ago.`,
+        ),
+        amountRinggit: z
+          .number()
+          .describe(
+            "The amount in Malaysian ringgit, such as 45.9 for RM 45.90. If they paid in another currency, ask them for the ringgit amount. Don't convert it.",
+          ),
+        note: z
+          .string()
+          .describe(
+            `What the money was for, at most ${MAX_NOTE_LENGTH} characters. The manager reads this. If the person didn't say, ask them.`,
+          ),
+      }),
+      outputSchema: z.object({ request: expenseClaim, nextStep: z.string() }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    ({ amountRinggit, ...claim }) =>
+      answer(async () => {
+        // A number prints as the shortest text that means it, so 45.9 is read as exactly 4590 sen.
+        const draft = await service.draftClaim(actor, { ...claim, amount: String(amountRinggit) });
+        return { request: describeClaim(draft), nextStep: NEXT_STEP };
       }),
   );
 

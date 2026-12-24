@@ -1,10 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { MAX_NOTE_LENGTH } from "../../src/core/note.ts";
-import type { AuditEvent, LeaveRequest, Me } from "../../src/http/api.ts";
+import type { AnyRequest, AuditEvent, Me } from "../../src/http/api.ts";
 import { requestQuery, useRequestAction } from "../api.ts";
-import { ACTION_NAMES, formatDates, formatDays, formatMoment, LEAVE_NAMES } from "../format.ts";
+import {
+  ACTION_NAMES,
+  CATEGORY_NAMES,
+  formatDate,
+  formatDates,
+  formatMoment,
+  formatRinggit,
+  titleOf,
+} from "../format.ts";
 import { AgentLabel, Failure, Loading, PageTitle, Status } from "../parts.tsx";
 
 export function RequestPage({ me }: { readonly me: Me }) {
@@ -24,24 +32,23 @@ export function RequestPage({ me }: { readonly me: Me }) {
   return (
     <>
       <div className="title-row">
-        <PageTitle>{`${LEAVE_NAMES[request.leaveType]}, ${formatDays(request.days)}`}</PageTitle>
+        <PageTitle>{titleOf(request)}</PageTitle>
         <Status status={request.status} />
       </div>
       <dl>
-        {!isOwner && (
-          <div>
-            <dt>Employee</dt>
-            <dd>{request.employeeName}</dd>
-          </div>
+        {!isOwner && <Fact name="Employee">{request.employeeName}</Fact>}
+        {request.kind === "leave" ? (
+          <>
+            <Fact name="Dates">{formatDates(request)}</Fact>
+            <Fact name="Working days">{request.days}</Fact>
+          </>
+        ) : (
+          <>
+            <Fact name="Amount">{formatRinggit(request.amountSen)}</Fact>
+            <Fact name="Category">{CATEGORY_NAMES[request.category]}</Fact>
+            <Fact name="Spent on">{formatDate(request.spentOn)}</Fact>
+          </>
         )}
-        <div>
-          <dt>Dates</dt>
-          <dd>{formatDates(request)}</dd>
-        </div>
-        <div>
-          <dt>Working days</dt>
-          <dd>{request.days}</dd>
-        </div>
         {request.note && (
           <div>
             <dt>Note {request.noteChannel === "agent" && <AgentLabel />}</dt>
@@ -61,13 +68,22 @@ export function RequestPage({ me }: { readonly me: Me }) {
   );
 }
 
+function Fact({ name, children }: { readonly name: string; readonly children: ReactNode }) {
+  return (
+    <div>
+      <dt>{name}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
+
 /** What this person can do now. The server decides; this only leaves out what it would refuse. */
 function Actions({
   request,
   isOwner,
   reload,
 }: {
-  readonly request: LeaveRequest;
+  readonly request: AnyRequest;
   readonly isOwner: boolean;
   readonly reload: () => void;
 }) {
@@ -92,7 +108,7 @@ function Actions({
     <section aria-label="Actions" className="stack">
       {isOwner && status === "draft" && (
         <>
-          <p>Only you can see this draft. Submit it to ask a manager for these days.</p>
+          <p>Only you can see this draft. Submit it to ask a manager to approve it.</p>
           <div className="actions">
             <button
               type="button"

@@ -8,8 +8,8 @@ export function SignInPage() {
     <main className="sign-in stack">
       <PageTitle>An agent drafts. People approve.</PageTitle>
       <p>
-        Lulus is a leave app for people who use AI agents. An agent can draft a request. Only its
-        owner can submit it, and only a manager can approve it.
+        Lulus is a leave and expense claims app for people who use AI agents. An agent can draft a
+        request. Only its owner can submit it, and only a manager can approve it.
       </p>
       <div className="actions">
         <StartDemo />

@@ -6,8 +6,8 @@ import {
   useMutation,
   useQueryClient,
 } from "@tanstack/react-query";
-import type { Decision, LeaveInput } from "../src/core/requests.ts";
-import type { ApiError, LeaveBalance, LeaveRequest, Me, RequestDetail } from "../src/http/api.ts";
+import type { ClaimInput, Decision, LeaveInput } from "../src/core/requests.ts";
+import type { AnyRequest, ApiError, LeaveBalance, Me, RequestDetail } from "../src/http/api.ts";
 
 /** A refusal from the server. Its message is written for the person to read. */
 export class ApiFailure extends Error {
@@ -64,11 +64,11 @@ export const balancesQuery = (year: number) =>
     queryKey: ["balances", year],
     queryFn: () => call("GET", `/balances/${year}`),
   });
-export const requestsQuery = queryOptions<LeaveRequest[], ApiFailure>({
+export const requestsQuery = queryOptions<AnyRequest[], ApiFailure>({
   queryKey: ["requests"],
   queryFn: () => call("GET", "/requests"),
 });
-export const queueQuery = queryOptions<LeaveRequest[], ApiFailure>({
+export const queueQuery = queryOptions<AnyRequest[], ApiFailure>({
   queryKey: ["queue"],
   queryFn: () => call("GET", "/queue"),
 });
@@ -82,15 +82,13 @@ export const requestQuery = (id: string) =>
     refetchOnReconnect: false,
   });
 
-type Leave = Required<LeaveInput>;
-
 /** What a person can do to a request they are looking at. */
 export type RequestAction =
   | { readonly type: "submit" | "withdraw" | "discard" }
   | { readonly type: "decide"; readonly decision: Decision };
 
 /** Acts on exactly the version of the request that is on screen. */
-export function useRequestAction({ id, version }: LeaveRequest) {
+export function useRequestAction({ id, version }: AnyRequest) {
   const client = useQueryClient();
   return useMutation<unknown, ApiFailure, RequestAction>({
     mutationFn: (action) =>
@@ -105,14 +103,16 @@ export function useRequestAction({ id, version }: LeaveRequest) {
   });
 }
 
+type Content = { readonly leave: Required<LeaveInput> } | { readonly claim: ClaimInput };
+
 /** Saves a new draft, or a new version of an existing request. */
-export function useSaveLeave(existing: LeaveRequest | undefined) {
+export function useSaveRequest(existing: AnyRequest | undefined) {
   const client = useQueryClient();
-  return useMutation<LeaveRequest, ApiFailure, Leave>({
-    mutationFn: (leave) =>
+  return useMutation<AnyRequest, ApiFailure, Content>({
+    mutationFn: (content) =>
       existing
-        ? call("PUT", `/requests/${existing.id}`, { version: existing.version, leave })
-        : call("POST", "/requests", leave),
+        ? call("PUT", `/requests/${existing.id}`, { version: existing.version, ...content })
+        : call("POST", "/requests", content),
     onSuccess: () => client.invalidateQueries({ predicate: (query) => query.queryKey !== ME }),
   });
 }

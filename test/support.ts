@@ -3,7 +3,12 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { D1Database, KVNamespace } from "@cloudflare/workers-types";
 import { getPlatformProxy, unstable_splitSqlQuery as splitSql } from "wrangler";
-import { type Actor, type LeaveInput, RequestService } from "../src/core/requests.ts";
+import {
+  type Actor,
+  type ClaimInput,
+  type LeaveInput,
+  RequestService,
+} from "../src/core/requests.ts";
 
 const MIGRATIONS_DIR = new URL("../migrations/", import.meta.url);
 
@@ -88,6 +93,14 @@ export const THREE_DAYS: LeaveInput = {
   startDate: "2027-01-04",
   endDate: "2027-01-06",
   note: "Family trip",
+};
+
+/** RM 45.90, the day before NOW. */
+export const LUNCH: ClaimInput = {
+  category: "meals",
+  spentOn: "2026-12-21",
+  amount: "45.90",
+  note: "Lunch with a supplier",
 };
 
 /** Lets a GitHub account sign in as an employee. Returns the account's new made-up ID. */

@@ -1,11 +1,12 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Actor } from "../src/core/requests.ts";
-import type { LeaveBalance, LeaveRequest, RequestDetail } from "../src/http/api.ts";
+import type { ExpenseClaim, LeaveBalance, LeaveRequest, RequestDetail } from "../src/http/api.ts";
 import { startSession } from "../src/http/sessions.ts";
 import type { Env } from "../src/worker.ts";
 import { brokenBinding, connectAs, ORIGIN, testEnv, workerFetch } from "./mcp-client.ts";
 import {
   addCompany,
+  LUNCH,
   linkGithub,
   NOW,
   openTestDb,
@@ -85,7 +86,7 @@ describe("a request in the web app", () => {
     const act = async (app: typeof aina, action: string, body: object) =>
       (await app<LeaveRequest>("POST", `/requests/${id}/${action}`, body)).body;
 
-    const created = await aina<LeaveRequest>("POST", "/requests", THREE_DAYS);
+    const created = await aina<LeaveRequest>("POST", "/requests", { leave: THREE_DAYS });
     expect(created).toMatchObject({ status: 201, body: { noteChannel: "browser", days: 3 } });
     const { id } = created.body;
     await act(aina, "submit", { version: 1 });
@@ -102,9 +103,21 @@ describe("a request in the web app", () => {
     expect((await aina("GET", "/requests")).body).toEqual([]);
   });
 
+  it("can be an expense claim, edited and submitted", async () => {
+    const aina = await appOf(company.aina);
+    const created = await aina<ExpenseClaim>("POST", "/requests", { claim: LUNCH });
+    expect(created).toMatchObject({ status: 201, body: { kind: "claim", amountSen: 4590 } });
+    const { id } = created.body;
+    const claim = { ...LUNCH, amount: "15.30" };
+    const edited = await aina<ExpenseClaim>("PUT", `/requests/${id}`, { version: 1, claim });
+    expect(edited.body).toMatchObject({ version: 2, amountSen: 1530 });
+    const submitted = await aina("POST", `/requests/${id}/submit`, { version: 2 });
+    expect(submitted.body).toMatchObject({ status: "submitted" });
+  });
+
   it("is refused with a code and a message the app can show", async () => {
     const aina = await appOf(company.aina);
-    const { body: draft } = await aina<LeaveRequest>("POST", "/requests", THREE_DAYS);
+    const { body: draft } = await aina<LeaveRequest>("POST", "/requests", { leave: THREE_DAYS });
     const stale = await aina("POST", `/requests/${draft.id}/submit`, { version: 9 });
     expect(stale).toMatchObject({ status: 409, body: { error: { code: "stale_version" } } });
     const queue = await aina("GET", "/queue");
@@ -135,7 +148,7 @@ describe("who can use the API", () => {
     ["a page with no origin", { origin: "null" }],
   ])("refuses a change sent by %s", async (_label, headers) => {
     const aina = await appOf(company.aina);
-    const response = await aina("POST", "/requests", THREE_DAYS, headers);
+    const response = await aina("POST", "/requests", { leave: THREE_DAYS }, headers);
     expect(response).toMatchObject({ status: 403, body: { error: { code: "forbidden_origin" } } });
     expect((await aina("GET", "/requests")).body).toEqual([]);
   });
@@ -144,8 +157,10 @@ describe("who can use the API", () => {
 describe("a call the API can't serve", () => {
   it.each([
     ["no body", undefined],
-    ["an unknown field", { ...THREE_DAYS, days: 1 }],
-    ["an unknown leave type", { ...THREE_DAYS, leaveType: "unpaid" }],
+    ["an unknown field", { leave: { ...THREE_DAYS, days: 1 } }],
+    ["an unknown leave type", { leave: { ...THREE_DAYS, leaveType: "unpaid" } }],
+    ["an amount that isn't text", { claim: { ...LUNCH, amount: 45.9 } }],
+    ["leave and a claim at once", { leave: THREE_DAYS, claim: LUNCH }],
   ])("gets a 400 for %s", async (_label, body) => {
     const aina = await appOf(company.aina);
     const response = await aina("POST", "/requests", body);
@@ -155,7 +170,7 @@ describe("a call the API can't serve", () => {
   it("gets a 429 for too many changes, while reading still works", async () => {
     const limit = vi.fn(async () => ({ success: false }));
     const aina = await appOf(company.aina, { PERSON_LIMITER: { limit } });
-    const response = await aina("POST", "/requests", THREE_DAYS);
+    const response = await aina("POST", "/requests", { leave: THREE_DAYS });
     expect(response).toMatchObject({ status: 429, body: { error: { code: "too_many_requests" } } });
     expect(limit).toHaveBeenCalledWith({ key: `browser:${company.aina.employeeId}` });
     expect((await aina("GET", "/requests")).status).toBe(200);
@@ -169,7 +184,7 @@ describe("a call the API can't serve", () => {
   it("doesn't get the details of a fault", async () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {});
     const aina = await appOf(company.aina, { DB: brokenBinding(test.db, "batch", "D1_ERROR: x") });
-    const response = await aina("POST", "/requests", THREE_DAYS);
+    const response = await aina("POST", "/requests", { leave: THREE_DAYS });
     expect(response).toMatchObject({ status: 500, body: { error: { code: "fault" } } });
     expect(JSON.stringify(response.body)).not.toContain("D1_ERROR");
     expect(logged).toHaveBeenCalled();

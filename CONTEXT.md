@@ -3,14 +3,18 @@
 Lets people prepare leave and expense requests with an AI agent, and keeps submitting and deciding in human hands.
 
 **Request**:
-One ask for leave, from draft to decision. Expense claims will be a second kind.
+One ask for leave or one expense claim, from draft to decision.
 _Avoid_: application, ticket, form
+
+**Claim**:
+A request to be paid back for one work expense, in ringgit.
+_Avoid_: reimbursement, expense report (which would hold several)
 
 **Draft**:
 A request only its owner can see, along with what it said before it was submitted. It holds no leave days.
 
 **Submit**:
-Send a draft to the managers. Its days are held from then on.
+Send a draft to the managers. Leave holds its days from then on.
 _Avoid_: apply, send, file
 
 **Decide**:
@@ -38,7 +42,7 @@ A number that goes up by one with every change to a request. Every write names t
 _Avoid_: revision
 
 **Held days**:
-Working days in submitted requests, set aside until a manager decides.
+Working days in submitted leave, set aside until a manager decides.
 _Avoid_: pending balance, reserved
 
 **Session**:

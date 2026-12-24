@@ -31,7 +31,7 @@ describe("the consent page", () => {
     const { authorizeUrl } = await startSignIn(fetch, "Claude");
     const response = await fetch(authorizeUrl);
     const html = await response.text();
-    expect(html).toContain("Let Claude prepare leave for you?");
+    expect(html).toContain("Let Claude prepare requests for you?");
     expect(html).toContain("its name is not verified");
     expect(html).toContain("<strong>localhost</strong>");
     expect(html).toContain("an app on your computer");
@@ -146,10 +146,10 @@ describe("GitHub sign-in", () => {
     const { aina } = await addCompany(test.db);
     fakeGithub({ id: await linkGithub(test.db, aina) });
     const { signIn, transport, authorizeUrl } = await startSignIn(fetch);
-    authorizeUrl.searchParams.set("scope", "leave:draft leave:approve");
+    authorizeUrl.searchParams.set("scope", "requests:draft requests:approve");
     const back = await new Browser(fetch).signIn(authorizeUrl);
     await transport.finishAuth(back.searchParams);
-    expect(signIn.savedTokens?.scope).toBe("leave:draft");
+    expect(signIn.savedTokens?.scope).toBe("requests:draft");
   });
 
   it("refuses a GitHub account that isn't linked to an employee", async () => {

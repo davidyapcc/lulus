@@ -3,12 +3,15 @@
 import type { D1Database, RateLimit } from "@cloudflare/workers-types";
 import { Hono } from "hono";
 import * as z from "zod";
+import { EXPENSE_CATEGORIES } from "../core/claim-policy.ts";
 import { malaysiaDateOf } from "../core/dates.ts";
 import { createDemo } from "../core/demo.ts";
 import { RequestError, type RequestErrorCode } from "../core/errors.ts";
 import { LEAVE_TYPES } from "../core/leave-policy.ts";
 import {
+  type AnyRequest,
   type AuditEvent,
+  type ExpenseClaim,
   type LeaveBalance,
   type LeaveRequest,
   RequestService,
@@ -41,7 +44,7 @@ export interface DemoInfo {
   readonly people: readonly Pick<Me, "employeeId" | "name" | "role">[];
 }
 export interface RequestDetail {
-  readonly request: LeaveRequest;
+  readonly request: AnyRequest;
   readonly history: readonly AuditEvent[];
 }
 export interface ApiError {
@@ -53,7 +56,7 @@ export interface ApiError {
     | "fault";
   readonly message: string;
 }
-export type { AuditEvent, LeaveBalance, LeaveRequest };
+export type { AnyRequest, AuditEvent, ExpenseClaim, LeaveBalance, LeaveRequest };
 
 const STATUS_BY_CODE = {
   invalid_input: 400,
@@ -75,10 +78,23 @@ const leaveInput = z.strictObject({
   endDate: z.string(),
   note: z.string(),
 });
+const claimInput = z.strictObject({
+  category: z.enum(EXPENSE_CATEGORIES),
+  spentOn: z.string(),
+  amount: z.string(),
+  note: z.string(),
+});
 const version = z.number().int();
 /** Every change names the version the person was looking at. */
 const seen = z.strictObject({ version });
-const edit = z.strictObject({ version, leave: leaveInput });
+const draft = z.union([
+  z.strictObject({ leave: leaveInput }),
+  z.strictObject({ claim: claimInput }),
+]);
+const edit = z.union([
+  z.strictObject({ version, leave: leaveInput }),
+  z.strictObject({ version, claim: claimInput }),
+]);
 const decision = z.discriminatedUnion("outcome", [
   z.strictObject({ version, outcome: z.literal("approve") }),
   z.strictObject({ version, outcome: z.literal("reject"), reason: z.string() }),
@@ -178,15 +194,23 @@ api.get("/requests/:id", async (c) => {
 });
 
 api.post("/requests", async (c) => {
-  const input = parse(leaveInput, await body(c.req.raw));
-  return c.json(await c.var.service.draftLeave(c.var.session.actor, input), 201);
+  const input = parse(draft, await body(c.req.raw));
+  const { service, session } = c.var;
+  const saved =
+    "leave" in input
+      ? await service.draftLeave(session.actor, input.leave)
+      : await service.draftClaim(session.actor, input.claim);
+  return c.json(saved, 201);
 });
 
 api.put("/requests/:id", async (c) => {
   const input = parse(edit, await body(c.req.raw));
   const { service, session } = c.var;
+  const id = c.req.param("id");
   return c.json(
-    await service.editLeave(session.actor, c.req.param("id"), input.version, input.leave),
+    "leave" in input
+      ? await service.editLeave(session.actor, id, input.version, input.leave)
+      : await service.editClaim(session.actor, id, input.version, input.claim),
   );
 });
 

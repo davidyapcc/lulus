@@ -1,4 +1,4 @@
-import type { AuditEvent, LeaveRequest } from "../src/http/api.ts";
+import type { AnyRequest, AuditEvent, ExpenseClaim, LeaveRequest } from "../src/http/api.ts";
 
 const DATE = new Intl.DateTimeFormat("en-GB", {
   weekday: "short",
@@ -22,8 +22,28 @@ export function formatDates({
   startDate,
   endDate,
 }: Pick<LeaveRequest, "startDate" | "endDate">): string {
-  const start = DATE.format(new Date(startDate));
-  return startDate === endDate ? start : `${start} to ${DATE.format(new Date(endDate))}`;
+  const start = formatDate(startDate);
+  return startDate === endDate ? start : `${start} to ${formatDate(endDate)}`;
+}
+
+export function formatDate(date: string): string {
+  return DATE.format(new Date(date));
+}
+
+const RINGGIT = new Intl.NumberFormat("en-MY", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+export function formatRinggit(sen: number): string {
+  return `RM ${RINGGIT.format(sen / 100)}`;
+}
+
+/** What a request asks for, in a few words. */
+export function titleOf(request: AnyRequest): string {
+  return request.kind === "leave"
+    ? `${LEAVE_NAMES[request.leaveType]}, ${formatDays(request.days)}`
+    : `${CATEGORY_NAMES[request.category]}, ${formatRinggit(request.amountSen)}`;
 }
 
 /** A moment in Malaysia's time. */
@@ -40,7 +60,15 @@ export const LEAVE_NAMES: Readonly<Record<LeaveRequest["leaveType"], string>> = 
   sick: "Sick leave",
 };
 
-export const STATUS_NAMES: Readonly<Record<LeaveRequest["status"], string>> = {
+export const CATEGORY_NAMES: Readonly<Record<ExpenseClaim["category"], string>> = {
+  travel: "Travel",
+  meals: "Meals",
+  accommodation: "Accommodation",
+  supplies: "Supplies",
+  other: "Other expense",
+};
+
+export const STATUS_NAMES: Readonly<Record<AnyRequest["status"], string>> = {
   draft: "Draft",
   submitted: "Waiting for a manager",
   approved: "Approved",

@@ -3,7 +3,7 @@ import { Link, NavLink, Route, Routes } from "react-router";
 import type { Me } from "../src/http/api.ts";
 import { meQuery, signOut } from "./api.ts";
 import { DemoBar } from "./demo.tsx";
-import { EditRequestPage, NewRequestPage } from "./pages/edit.tsx";
+import { EditRequestPage, NewClaimPage, NewLeavePage } from "./pages/edit.tsx";
 import { HomePage } from "./pages/home.tsx";
 import { QueuePage } from "./pages/queue.tsx";
 import { RequestPage } from "./pages/request.tsx";
@@ -40,7 +40,7 @@ function Header({ me }: { readonly me: Me }) {
       </Link>
       <nav aria-label="Main">
         <NavLink to="/" end>
-          My leave
+          My requests
         </NavLink>
         {me.role === "manager" && <NavLink to="/queue">To approve</NavLink>}
       </nav>
@@ -59,7 +59,8 @@ function Pages({ me }: { readonly me: Me }) {
     <Routes>
       <Route index element={<HomePage me={me} />} />
       <Route path="queue" element={<QueuePage />} />
-      <Route path="requests/new" element={<NewRequestPage />} />
+      <Route path="leave/new" element={<NewLeavePage />} />
+      <Route path="claims/new" element={<NewClaimPage />} />
       <Route path="requests/:id" element={<RequestPage me={me} />} />
       <Route path="requests/:id/edit" element={<EditRequestPage />} />
       <Route path="*" element={<NotFoundPage />} />
@@ -72,7 +73,7 @@ function NotFoundPage() {
     <>
       <PageTitle>Page not found</PageTitle>
       <p>
-        <Link to="/">Go to my leave</Link>
+        <Link to="/">Go to my requests</Link>
       </p>
     </>
   );

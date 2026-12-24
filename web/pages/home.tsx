@@ -12,18 +12,24 @@ export function HomePage({ me }: { readonly me: Me }) {
   return (
     <>
       <div className="title-row">
-        <PageTitle>My leave</PageTitle>
-        <Link className="button primary" to="/requests/new">
-          New request
-        </Link>
+        <PageTitle>My requests</PageTitle>
+        <div className="actions">
+          <Link className="button primary" to="/leave/new">
+            Ask for leave
+          </Link>
+          <Link className="button" to="/claims/new">
+            Claim an expense
+          </Link>
+        </div>
       </div>
       <Balances thisYear={Number(me.today.slice(0, 4))} />
-      <h2>Requests</h2>
+      <h2>Leave and claims</h2>
       {requests.isPending && <Loading />}
       {requests.error && <Failure error={requests.error} />}
       {requests.data?.length === 0 && (
         <p className="quiet">
-          Nothing yet. Make a request here, or ask your AI agent to draft one for you.
+          Nothing yet. Ask for leave or claim an expense here, or ask your AI agent to draft one for
+          you.
         </p>
       )}
       {requests.data && <RequestList requests={requests.data} />}

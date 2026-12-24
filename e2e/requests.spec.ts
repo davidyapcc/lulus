@@ -30,7 +30,7 @@ async function browserOf(person: "aina" | "mei", browser: Browser): Promise<Page
 async function writeRequest(page: Page, week: number, note: string): Promise<void> {
   const { startDate, endDate } = weekNextYear(week);
   await page.goto("/");
-  await page.getByRole("link", { name: "New request" }).click();
+  await page.getByRole("link", { name: "Ask for leave" }).click();
   await page.getByLabel("First day").fill(startDate);
   await page.getByLabel("Last day").fill(endDate);
   await page.getByLabel("Note for your manager").fill(note);
@@ -115,8 +115,39 @@ test("a draft can be discarded", async ({ browser }) => {
   const url = aina.url();
   await aina.getByRole("button", { name: "Discard" }).click();
   await aina.getByRole("button", { name: "Discard for good" }).click();
-  await expect(aina.getByRole("heading", { name: "My leave" })).toBeVisible();
+  await expect(aina.getByRole("heading", { name: "My requests" })).toBeVisible();
   await expect(aina.locator(`a[href="${new URL(url).pathname}"]`)).toBeHidden();
+});
+
+test("an expense claim goes from the form to approved", async ({ browser }) => {
+  const aina = await browserOf("aina", browser);
+  await aina.goto("/");
+  await aina.getByRole("link", { name: "Claim an expense" }).click();
+  await aina.getByRole("radio", { name: "Meals" }).check();
+  await aina.getByLabel("Amount (RM)").fill("RM 45,90");
+  await aina.getByLabel("Spent on").fill(new Date().toISOString().slice(0, 10));
+  await aina.getByLabel("What it was for").fill("Lunch with a supplier");
+  await aina.getByRole("button", { name: "Save draft" }).click();
+  await expect(aina.getByRole("alert")).toContainText("such as 45.90");
+  await aina.getByLabel("Amount (RM)").fill("45.9");
+  await aina.getByRole("button", { name: "Save draft" }).click();
+  await expect(aina.getByRole("heading", { name: "Meals, RM 45.90" })).toBeVisible();
+
+  await aina.getByRole("link", { name: "Edit" }).click();
+  await expect(aina.getByRole("radio", { name: "Meals" })).toBeChecked();
+  await expect(aina.getByLabel("Amount (RM)")).toHaveValue("45.90");
+  await aina.getByLabel("Amount (RM)").fill("1250");
+  await aina.getByRole("button", { name: "Save draft" }).click();
+  await expect(aina.getByRole("heading", { name: "Meals, RM 1,250.00" })).toBeVisible();
+  await aina.getByRole("button", { name: "Submit" }).click();
+  await expect(aina.getByText("Waiting for a manager")).toBeVisible();
+
+  const mei = await browserOf("mei", browser);
+  await mei.goto("/queue");
+  await mei.getByRole("link", { name: "Aina: Meals, RM 1,250.00" }).click();
+  await expect(mei.getByText("Lunch with a supplier")).toBeVisible();
+  await mei.getByRole("button", { name: "Approve" }).click();
+  await expect(mei.getByText("Approved by Mei")).toBeVisible();
 });
 
 test("a review link asks a signed-out person to sign in, then brings them back", async ({
@@ -137,7 +168,7 @@ test("signing out after the session has ended still leaves the person's pages", 
 }) => {
   const aina = await browserOf("aina", browser);
   await aina.goto("/");
-  await expect(aina.getByRole("heading", { name: "My leave" })).toBeVisible();
+  await expect(aina.getByRole("heading", { name: "My requests" })).toBeVisible();
   // The browser drops the cookie when the session's time is up. The server's copy is untouched.
   await aina.context().clearCookies();
   await aina.getByRole("button", { name: "Sign out" }).click();
@@ -156,7 +187,7 @@ test("an answer that isn't from Lulus is reported in plain words", async ({ brow
 test("a visitor can try both sides of a demo without an account", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Try the demo" }).click();
-  await expect(page.getByRole("heading", { name: "My leave" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "My requests" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Aina, employee" })).toHaveAttribute(
     "aria-pressed",
     "true",
