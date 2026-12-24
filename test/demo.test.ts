@@ -57,6 +57,22 @@ const start = (address: string = crypto.randomUUID(), browser = visitor) =>
     method: "POST",
     headers: { origin: ORIGIN, "cf-connecting-ip": address },
   });
+/**
+ * Takes an address's places, up to the last few. Only the first is a real demo. The others are
+ * copies of its company, because starting them all is slow.
+ */
+const takePlaces = async (address: string, free: number) => {
+  expect((await start(address)).status).toBe(204);
+  await test.db
+    .prepare(
+      `WITH RECURSIVE n (i) AS (SELECT 2 UNION ALL SELECT i + 1 FROM n WHERE i < ?1),
+         first AS (SELECT * FROM companies ORDER BY rowid DESC LIMIT 1)
+       INSERT INTO companies (id, name, created_at, expires_at, started_from)
+       SELECT id || '-' || i, name, created_at, expires_at, started_from FROM first, n`,
+    )
+    .bind(MAX_DEMOS_PER_ADDRESS - free)
+    .run();
+};
 /** How many of these demos start when they're all asked for at the same moment. */
 const startedOf = async (addresses: readonly string[]) => {
   const responses = await Promise.all(addresses.map((each) => start(each, new Browser(fetch))));
@@ -138,16 +154,16 @@ describe("a demo", () => {
 
   it("is refused when one address has started too many, until those have ended", async () => {
     const office = "203.0.113.7";
-    const tooMany = Array<string>(MAX_DEMOS_PER_ADDRESS + 5).fill(office);
-    expect(await startedOf(tooMany)).toBe(MAX_DEMOS_PER_ADDRESS);
+    await takePlaces(office, 2);
+    expect(await startedOf(Array<string>(6).fill(office))).toBe(2);
     expect(await startedOf([office, "203.0.113.8"])).toBe(1);
     vi.setSystemTime(AFTER_DEMO);
     expect(await startedOf([office])).toBe(1);
   });
 
   it("counts every IPv6 address of one network as the same", async () => {
-    const network = Array.from({ length: MAX_DEMOS_PER_ADDRESS }, (_, i) => `2001:db8::${i + 1}`);
-    expect(await startedOf(network)).toBe(MAX_DEMOS_PER_ADDRESS);
+    await takePlaces("2001:db8::1", 1);
+    expect(await startedOf(["2001:db8::2", "2001:db8::3"])).toBe(1);
     expect(await startedOf(["2001:db8:0:0:a:b:c:d"])).toBe(0);
     expect(await startedOf(["2001:db8:0:1::1"])).toBe(1);
   });
