@@ -201,8 +201,14 @@ describe("the Worker", () => {
     const headers = { "cf-connecting-ip": "203.0.113.7" };
     const register = await limited(`${ORIGIN}/oauth/register`, { method: "POST", headers });
     expect(register.status).toBe(429);
+    const demo = await limited(`${ORIGIN}/api/demo`, { method: "POST", headers });
+    expect(demo.status).toBe(429);
     expect((await limited(`${ORIGIN}/authorize`)).status).toBe(429);
-    expect(limit.mock.calls).toEqual([[{ key: "203.0.113.7" }], [{ key: "unknown" }]]);
+    expect(limit.mock.calls).toEqual([
+      [{ key: "203.0.113.7" }],
+      [{ key: "203.0.113.7" }],
+      [{ key: "unknown" }],
+    ]);
   });
 
   it("limits the web app's sign-in callback, whose cookie and state a script can make up", async () => {

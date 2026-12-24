@@ -47,6 +47,11 @@ jobs:
         run: pnpm install --frozen-lockfile
       - if: steps.secrets.outputs.present == 'true'
         run: pnpm check
+      # The only check that opens the web app. CI runs it too, but a deploy doesn't wait for CI.
+      - if: steps.secrets.outputs.present == 'true'
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          pnpm test:e2e
       # Before the new code, so a migration must also suit the code that is still running.
       - name: Update the database
         if: steps.secrets.outputs.present == 'true'

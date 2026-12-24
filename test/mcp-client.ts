@@ -83,11 +83,10 @@ export class Browser {
 
   /** Presses Allow or Deny on a consent page. */
   async answer(consentPage: Response, decision: "approve" | "deny"): Promise<Response> {
-    const handle = /name="handle" value="([^"]+)"/.exec(await consentPage.text())?.[1] ?? "";
-    return this.open(`${ORIGIN}/authorize`, {
-      method: "POST",
-      body: new URLSearchParams({ handle, decision }),
-    });
+    const hidden = (await consentPage.text()).matchAll(/type="hidden" name="(.+?)" value="(.*?)"/g);
+    const body = new URLSearchParams({ decision });
+    for (const [, name = "", value = ""] of hidden) body.append(name, value);
+    return this.open(`${ORIGIN}/authorize`, { method: "POST", body });
   }
 
   /** Goes through consent and GitHub, and returns the redirect back to the MCP client. */

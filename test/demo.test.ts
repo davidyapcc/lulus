@@ -1,3 +1,4 @@
+import type { D1Database, D1PreparedStatement } from "@cloudflare/workers-types";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDemo, DEMO_HOURS, deleteEndedDemos, MAX_DEMOS } from "../src/core/demo.ts";
 import type { LeaveRequest, Me } from "../src/http/api.ts";
@@ -145,10 +146,31 @@ describe("a visitor's agent", () => {
     const { client } = await connectWith(noGithub, browser);
     await client.close();
 
-    const { authorizeUrl } = await startSignIn(noGithub);
-    const page = await browser.open(authorizeUrl);
-    vi.setSystemTime(AFTER_DEMO);
-    expect((await browser.answer(page, "approve")).status).toBe(503);
+    // The GitHub app can also go away while someone is reading the page.
+    const { authorizeUrl } = await startSignIn(fetch);
+    const stranger = new Browser(fetch);
+    const page = await stranger.open(authorizeUrl);
+    expect((await new Browser(noGithub, stranger).answer(page, "approve")).status).toBe(503);
+  });
+
+  it.each([
+    ["switched person", () => become("Mei")],
+    ["left the demo", () => vi.setSystemTime(AFTER_DEMO)],
+  ])("isn't connected if the browser has %s since the page named one", async (_label, change) => {
+    const { authorizeUrl } = await startSignIn(fetch);
+    const page = await visitor.open(authorizeUrl);
+    await change();
+    const response = await visitor.answer(page, "approve");
+    expect(response.status).toBe(409);
+    expect(response.headers.get("location")).toBeNull();
+  });
+
+  it("isn't connected to a demo that started after the page asked for GitHub", async () => {
+    const stranger = new Browser(fetch);
+    const { authorizeUrl } = await startSignIn(fetch);
+    const page = await stranger.open(authorizeUrl);
+    await post("/demo", {}, stranger);
+    expect((await stranger.answer(page, "approve")).status).toBe(409);
   });
 
   it("has to sign in again once the demo has ended", async () => {
@@ -197,5 +219,32 @@ describe("the hourly clean-up", () => {
     // The real company with its draft, and the demo with a millisecond left.
     expect(added).toEqual([2, 7, 3, 3, 4]);
     expect((await visitor.open(`${ORIGIN}/api/me`)).status).toBe(401);
+  });
+
+  it("doesn't read more as other companies' history grows", async () => {
+    await deleteEndedDemos(test.db, AFTER_DEMO);
+    const rowsRead = async () => {
+      await createDemo(test.db, NOW);
+      let read = 0;
+      const metered = {
+        prepare: (sql: string) => test.db.prepare(sql),
+        batch: async (statements: D1PreparedStatement[]) => {
+          const results = await test.db.batch(statements);
+          read = results.reduce((sum, { meta }) => sum + meta.rows_read, 0);
+          return results;
+        },
+      };
+      await deleteEndedDemos(metered as D1Database, AFTER_DEMO);
+      return read;
+    };
+    const before = await rowsRead();
+    expect(before).toBeGreaterThan(0);
+
+    const drafts = 20;
+    const { aina } = await addCompany(test.db);
+    const service = serviceAt(test.db, NOW);
+    for (let i = 0; i < drafts; i++) await service.draftLeave(aina, THREE_DAYS);
+    // Not exactly equal: a lookup that finds nothing can still read the row next to it.
+    expect((await rowsRead()) - before).toBeLessThan(drafts);
   });
 });

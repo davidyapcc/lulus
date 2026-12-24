@@ -77,6 +77,13 @@ async function answerConsent(
     const denied = await oauth.denyConsent(request, handle);
     return new Response(null, { status: 302, headers: denied.headers });
   }
+  // The browser may have switched person, or started or left a demo, since the page was shown.
+  if (form.get("employeeId") !== shownEmployeeId(demo)) {
+    return errorPage(
+      "The person in this browser changed after that page was shown. Connect again from your app.",
+      409,
+    );
+  }
   // GitHub knows only this server, so each MCP client must be approved here before going there.
   // Whatever scopes it asked for, it gets the one the page described.
   const approved = await oauth.approveConsent(request, handle, { scope: [SCOPE] });
@@ -141,6 +148,11 @@ function callbackUrl(request: Request): string {
   return new URL(CALLBACK_PATH, request.url).toString();
 }
 
+/** Whom the consent page names. Empty when it asks for GitHub sign-in instead. */
+function shownEmployeeId(demo: Session | undefined): string {
+  return demo?.actor.employeeId ?? "";
+}
+
 /** Every string here can come from the MCP client, so an attacker may have chosen it. */
 function consentPage(
   details: ConsentDescription,
@@ -168,6 +180,7 @@ ${localWarning}
 ${who}
 <form method="post">
 <input type="hidden" name="handle" value="${escapeHtml(handle)}">
+<input type="hidden" name="employeeId" value="${escapeHtml(shownEmployeeId(demo))}">
 <button name="decision" value="approve">Allow</button>
 <button name="decision" value="deny">Deny</button>
 </form>`,
