@@ -9,6 +9,11 @@ export function errorPage(message: string, status: number, headers?: Headers): R
   );
 }
 
+/** For a server without a GitHub OAuth App. The demo still works on one. */
+export function noGithubPage(): Response {
+  return errorPage("GitHub sign-in isn't set up here. You can start a demo instead.", 503);
+}
+
 /** `title` and `body` are HTML, so anything from outside must go through `escapeHtml` first. */
 export function page(
   title: string,

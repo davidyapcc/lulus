@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, NavLink, Route, Routes } from "react-router";
 import type { Me } from "../src/http/api.ts";
 import { meQuery, signOut } from "./api.ts";
+import { DemoBar } from "./demo.tsx";
 import { EditRequestPage, NewRequestPage } from "./pages/edit.tsx";
 import { HomePage } from "./pages/home.tsx";
 import { QueuePage } from "./pages/queue.tsx";
@@ -18,6 +19,7 @@ export function App() {
       ) : (
         <>
           {me && <Header me={me} />}
+          {me?.demo && <DemoBar me={me} demo={me.demo} />}
           <main>
             {error && <Failure error={error} />}
             {!me && !error && <Loading />}

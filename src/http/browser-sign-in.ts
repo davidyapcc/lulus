@@ -1,10 +1,10 @@
 // Signs a person in to the web app with GitHub. This is a different sign-in from an agent's
 // (agent-sign-in.ts): it ends in a session cookie, and an agent's token is never accepted for it.
 import type { D1Database } from "@cloudflare/workers-types";
-import { employeeForGithub } from "../core/accounts.ts";
+import { findEmployee } from "../core/accounts.ts";
 import { randomToken } from "./crypto.ts";
 import { fetchGithubId, type GithubApp, githubSignInUrl } from "./github.ts";
-import { errorPage, redirect } from "./pages.ts";
+import { errorPage, noGithubPage, redirect } from "./pages.ts";
 import { cookie, readCookie, startSession } from "./sessions.ts";
 
 export const LOGIN_PATH = "/login";
@@ -16,7 +16,7 @@ const COOKIE_SECONDS = 600;
 
 export interface BrowserSignInOptions {
   readonly db: D1Database;
-  readonly github: GithubApp;
+  readonly github: GithubApp | undefined;
 }
 
 /** Serves /login and its callback. Returns undefined for any other request. */
@@ -24,11 +24,12 @@ export async function browserSignIn(
   request: Request,
   options: BrowserSignInOptions,
 ): Promise<Response | undefined> {
+  const { db, github } = options;
   switch (`${request.method} ${new URL(request.url).pathname}`) {
     case `GET ${LOGIN_PATH}`:
-      return goToGithub(request, options.github);
+      return github ? goToGithub(request, github) : noGithubPage();
     case `GET ${BROWSER_CALLBACK_PATH}`:
-      return finishSignIn(request, options);
+      return github ? finishSignIn(request, db, github) : noGithubPage();
     default:
       return undefined;
   }
@@ -46,7 +47,8 @@ async function goToGithub(request: Request, github: GithubApp): Promise<Response
 
 async function finishSignIn(
   request: Request,
-  { db, github }: BrowserSignInOptions,
+  db: D1Database,
+  github: GithubApp,
 ): Promise<Response> {
   const headers = new Headers({ "set-cookie": cookie(COOKIE, "", 0) });
   const refuse = (message: string, status: number) => errorPage(message, status, headers);
@@ -65,9 +67,10 @@ async function finishSignIn(
     console.error(error);
     return refuse("GitHub sign-in failed. Try again.", 502);
   }
-  const employee = await employeeForGithub(db, githubId);
+  const now = new Date();
+  const employee = await findEmployee(db, { githubId }, now);
   if (!employee) return refuse("This GitHub account is not linked to an employee.", 403);
-  headers.append("set-cookie", await startSession(db, employee.employeeId, new Date()));
+  headers.append("set-cookie", await startSession(db, employee.employeeId, now));
   // Checked again, because a cookie comes from the browser.
   return redirect(localPath(returnTo), headers);
 }

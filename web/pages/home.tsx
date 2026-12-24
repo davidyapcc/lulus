@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import type { LeaveBalance, Me } from "../../src/http/api.ts";
 import { balancesQuery, requestsQuery } from "../api.ts";
+import { ConnectAgent } from "../demo.tsx";
 import { formatDays, LEAVE_NAMES } from "../format.ts";
 import { Failure, Loading, PageTitle, RequestList } from "../parts.tsx";
 
@@ -26,6 +27,7 @@ export function HomePage({ me }: { readonly me: Me }) {
         </p>
       )}
       {requests.data && <RequestList requests={requests.data} />}
+      {me.demo && <ConnectAgent me={me} />}
     </>
   );
 }

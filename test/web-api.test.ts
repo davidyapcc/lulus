@@ -152,6 +152,15 @@ describe("a call the API can't serve", () => {
     expect(response).toMatchObject({ status: 400, body: { error: { code: "invalid_input" } } });
   });
 
+  it("gets a 429 for too many changes, while reading still works", async () => {
+    const limit = vi.fn(async () => ({ success: false }));
+    const aina = await appOf(company.aina, { PERSON_LIMITER: { limit } });
+    const response = await aina("POST", "/requests", THREE_DAYS);
+    expect(response).toMatchObject({ status: 429, body: { error: { code: "too_many_requests" } } });
+    expect(limit).toHaveBeenCalledWith({ key: `browser:${company.aina.employeeId}` });
+    expect((await aina("GET", "/requests")).status).toBe(200);
+  });
+
   it("gets a 404 for an unknown path", async () => {
     const aina = await appOf(company.aina);
     expect(await aina("GET", "/nothing")).toMatchObject({ status: 404 });

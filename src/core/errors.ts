@@ -8,7 +8,8 @@ export type RequestErrorCode =
   | "too_many_drafts"
   | "stale_version"
   | "overlapping_leave"
-  | "insufficient_balance";
+  | "insufficient_balance"
+  | "demo_full";
 
 /**
  * A request the rules refuse. The message is written for the caller, a person or an agent, to read

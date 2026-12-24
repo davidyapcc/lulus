@@ -22,7 +22,7 @@ export function testEnv({ db, kv }: TestDb, overrides: Partial<Env> = {}): Env {
     DB: db,
     OAUTH_KV: kv,
     ASSETS: { fetch: async () => new Response("the web app") },
-    MCP_LIMITER: allowAll,
+    PERSON_LIMITER: allowAll,
     SIGN_IN_LIMITER: allowAll,
     GITHUB_CLIENT_ID: "github-app",
     GITHUB_CLIENT_SECRET: "github-secret",
@@ -83,11 +83,10 @@ export class Browser {
 
   /** Presses Allow or Deny on a consent page. */
   async answer(consentPage: Response, decision: "approve" | "deny"): Promise<Response> {
-    const handle = /name="handle" value="([^"]+)"/.exec(await consentPage.text())?.[1] ?? "";
-    return this.open(`${ORIGIN}/authorize`, {
-      method: "POST",
-      body: new URLSearchParams({ handle, decision }),
-    });
+    const hidden = (await consentPage.text()).matchAll(/type="hidden" name="(.+?)" value="(.*?)"/g);
+    const body = new URLSearchParams({ decision });
+    for (const [, name = "", value = ""] of hidden) body.append(name, value);
+    return this.open(`${ORIGIN}/authorize`, { method: "POST", body });
   }
 
   /** Goes through consent and GitHub, and returns the redirect back to the MCP client. */
@@ -159,12 +158,23 @@ export async function startSignIn(fetch: WorkerFetch, clientName?: string) {
 }
 
 /** An MCP client connected as whoever owns this GitHub account. */
-export async function connectAs(fetch: WorkerFetch, githubId: number) {
+export function connectAs(fetch: WorkerFetch, githubId: number) {
   fakeGithub({ id: githubId });
+  return connect(fetch, (url) => new Browser(fetch).signIn(url));
+}
+
+/** An MCP client allowed by someone whose browser is already in a demo. */
+export function connectWith(fetch: WorkerFetch, browser: Browser) {
+  return connect(fetch, async (url) =>
+    locationOf(await browser.answer(await browser.open(url), "approve")),
+  );
+}
+
+async function connect(fetch: WorkerFetch, allow: (authorizeUrl: URL) => Promise<URL>) {
   const { signIn, transport, authorizeUrl } = await startSignIn(fetch);
-  const back = await new Browser(fetch).signIn(authorizeUrl);
+  const back = await allow(authorizeUrl);
   await transport.finishAuth(back.searchParams);
   const client = new Client({ name: "test", version: "1" });
   await client.connect(transportFor(fetch, signIn));
-  return { client, accessToken: signIn.savedTokens?.access_token ?? "" };
+  return { client, signIn, accessToken: signIn.savedTokens?.access_token ?? "" };
 }

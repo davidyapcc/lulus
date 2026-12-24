@@ -19,6 +19,6 @@ The approval boundary (ADR 0001) depends on knowing who is behind an MCP call, a
 
 ## Consequences
 
-- One GitHub account signs in as one employee. The demo will need another way to let a visitor try both sides.
+- One GitHub account signs in as one employee. A demo visitor connects an agent without GitHub (ADR 0005).
 - Someone has to link accounts. For now that is a script for local development only.
 - The tests run the whole Worker in Node, with real local D1 and KV and a fake GitHub, because Cloudflare's Vitest integration doesn't support Vitest 5 yet. `pnpm build` checks that the Worker bundles.

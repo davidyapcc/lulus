@@ -44,3 +44,7 @@ _Avoid_: pending balance, reserved
 **Session**:
 One person signed in to the web app in one browser. It is what makes an actor's channel `browser`.
 _Avoid_: login, token (an agent has a token)
+
+**Demo**:
+A made-up company private to one visitor, who can act as anyone in it. It ends after a day and is then deleted.
+_Avoid_: sandbox, trial, guest account

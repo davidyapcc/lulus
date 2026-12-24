@@ -62,6 +62,7 @@ describe("signing in to the web app", () => {
       role: "employee",
       companyName: "Kedai Contoh",
       today: "2026-12-22",
+      demo: null,
     });
   });
 

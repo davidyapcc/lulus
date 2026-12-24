@@ -1,19 +1,21 @@
-import OAuthProvider, { type OAuthHelpers } from "@cloudflare/workers-oauth-provider";
+import OAuthProvider, { OAuthError, type OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import type {
   D1Database,
   ExecutionContext,
   KVNamespace,
   RateLimit,
 } from "@cloudflare/workers-types";
-import { employeeForGithub } from "./core/accounts.ts";
+import { findEmployee, type Identity } from "./core/accounts.ts";
+import { deleteEndedDemos } from "./core/demo.ts";
 import { AUTHORIZE_PATH, agentSignIn, CALLBACK_PATH } from "./http/agent-sign-in.ts";
-import { API_PREFIX, api } from "./http/api.ts";
+import { API_PREFIX, api, DEMO_PATH } from "./http/api.ts";
 import { BROWSER_CALLBACK_PATH, browserSignIn, LOGIN_PATH } from "./http/browser-sign-in.ts";
 import type { GithubApp } from "./http/github.ts";
 import { MCP_PATH, serveMcp, type VerifiedToken } from "./http/mcp-route.ts";
 import { errorPage } from "./http/pages.ts";
 import { tooManyRequests } from "./http/rate-limit.ts";
 import { SCOPE } from "./http/scope.ts";
+import { readSession } from "./http/sessions.ts";
 
 /** Bindings from wrangler.jsonc, and the Worker's secrets. */
 export interface Env {
@@ -22,8 +24,8 @@ export interface Env {
   readonly ASSETS: { fetch(request: Request): Promise<Response> };
   /** OAuth clients, grants and tokens. The library stores tokens hashed. */
   readonly OAUTH_KV: KVNamespace;
-  /** Per signed-in person. */
-  readonly MCP_LIMITER: RateLimit;
+  /** Per signed-in person, counting their agent and their browser separately. */
+  readonly PERSON_LIMITER: RateLimit;
   /** Per IP address. */
   readonly SIGN_IN_LIMITER: RateLimit;
   readonly GITHUB_CLIENT_ID?: string;
@@ -36,16 +38,17 @@ const REGISTER_PATH = "/oauth/register";
 const LOOPBACK_HOST_RE = /^(localhost|127(\.\d+){3}|\[::1\])$/;
 
 /**
- * Requests that cost something before anyone has signed in: the first two store something, and the
- * last calls GitHub with a cookie and state that a script can make up.
+ * Requests that cost something before anyone has signed in: they store something, or call
+ * GitHub with a cookie and state that a script can make up.
  */
 const ANONYMOUS_COSTS: ReadonlySet<string> = new Set([
   `GET ${AUTHORIZE_PATH}`,
   `POST ${REGISTER_PATH}`,
   `GET ${BROWSER_CALLBACK_PATH}`,
+  `POST ${DEMO_PATH}`,
 ]);
 
-/** Everything that needs the GitHub OAuth App. */
+/** The pages where people and agents sign in. */
 const SIGN_IN_PATHS: ReadonlySet<string> = new Set([
   AUTHORIZE_PATH,
   CALLBACK_PATH,
@@ -73,7 +76,7 @@ function createProvider(origin: string): OAuthProvider<Env> {
     apiRoute: MCP_PATH,
     apiHandler: {
       fetch: (request: Request, env: Env, ctx: unknown) =>
-        serveMcp(request, ctx as VerifiedToken, { db: env.DB, rateLimiter: env.MCP_LIMITER }),
+        serveMcp(request, ctx as VerifiedToken, { db: env.DB, rateLimiter: env.PERSON_LIMITER }),
     },
     defaultHandler: {
       async fetch(request: Request, env: Env) {
@@ -88,6 +91,13 @@ function createProvider(origin: string): OAuthProvider<Env> {
     authorizeEndpoint: AUTHORIZE_PATH,
     tokenEndpoint: "/oauth/token",
     clientRegistrationEndpoint: REGISTER_PATH,
+    // A client whose person is gone signs in again, instead of refreshing a token that can't work.
+    async tokenExchangeCallback({ grantType, props, env }) {
+      if (grantType !== "refresh_token") return;
+      if (!(await findEmployee(env.DB, props as Identity, new Date()))) {
+        throw new OAuthError("invalid_grant", { description: "This person is no longer here." });
+      }
+    },
     clientIdMetadataDocumentEnabled: true,
     scopesSupported: [SCOPE],
     requiredScopes: [SCOPE],
@@ -101,16 +111,17 @@ function createProvider(origin: string): OAuthProvider<Env> {
 
 async function signIn(request: Request, env: Env): Promise<Response> {
   const { DB: db, GITHUB_CLIENT_ID: clientId, GITHUB_CLIENT_SECRET: clientSecret } = env;
-  if (!clientId || !clientSecret) {
-    return errorPage("Sign-in isn't set up on this server yet.", 503);
-  }
-  const github: GithubApp = { clientId, clientSecret };
+  const github: GithubApp | undefined =
+    clientId && clientSecret ? { clientId, clientSecret } : undefined;
   // The library adds its helpers to the bindings it passes on.
   const { OAUTH_PROVIDER: oauth } = env as Env & { OAUTH_PROVIDER: OAuthHelpers };
-  const isEmployee = async (githubId: number) => (await employeeForGithub(db, githubId)) !== null;
+  const now = new Date();
+  const session = await readSession(db, request, now);
+  const demo = session?.demoEndsAt ? session : undefined;
+  const isEmployee = async (identity: Identity) => (await findEmployee(db, identity, now)) !== null;
   return (
     (await browserSignIn(request, { db, github })) ??
-    (await agentSignIn(request, { oauth, github, isEmployee })) ??
+    (await agentSignIn(request, { oauth, github, demo, isEmployee })) ??
     errorPage("That isn't something this page does.", 405)
   );
 }
@@ -122,12 +133,16 @@ export default {
     if (protocol === "http:" && !LOOPBACK_HOST_RE.test(hostname)) {
       return Response.redirect(`https://${host}${pathname}${search}`, 308);
     }
-    if (pathname.startsWith(API_PREFIX)) return api.fetch(request, env);
     if (ANONYMOUS_COSTS.has(`${request.method} ${pathname}`)) {
       const ip = request.headers.get("cf-connecting-ip") ?? "unknown";
       const { success } = await env.SIGN_IN_LIMITER.limit({ key: ip });
       if (!success) return tooManyRequests();
     }
+    if (pathname.startsWith(API_PREFIX)) return api.fetch(request, env);
     return providerFor(origin).fetch(request, env, ctx);
+  },
+  /** Runs every hour (wrangler.jsonc). */
+  async scheduled(_event: unknown, env: Env): Promise<void> {
+    await deleteEndedDemos(env.DB, new Date());
   },
 };

@@ -1,9 +1,10 @@
 // The web app's API. Every route acts as the person in the session, on the browser channel, and
 // leaves the rules to RequestService.
-import type { D1Database } from "@cloudflare/workers-types";
+import type { D1Database, RateLimit } from "@cloudflare/workers-types";
 import { Hono } from "hono";
 import * as z from "zod";
 import { malaysiaDateOf } from "../core/dates.ts";
+import { createDemo } from "../core/demo.ts";
 import { RequestError, type RequestErrorCode } from "../core/errors.ts";
 import { LEAVE_TYPES } from "../core/leave-policy.ts";
 import {
@@ -12,9 +13,17 @@ import {
   type LeaveRequest,
   RequestService,
 } from "../core/requests.ts";
-import { endSession, readSession, type Session } from "./sessions.ts";
+import { tooManyRequests } from "./rate-limit.ts";
+import {
+  endSession,
+  readSession,
+  type Session,
+  startSession,
+  switchDemoPerson,
+} from "./sessions.ts";
 
 export const API_PREFIX = "/api/";
+export const DEMO_PATH = "/api/demo";
 
 // What the API sends. The web app imports these types.
 export interface Me {
@@ -24,13 +33,24 @@ export interface Me {
   readonly companyName: string;
   /** Today's date in Malaysia. */
   readonly today: string;
+  readonly demo: DemoInfo | null;
+}
+export interface DemoInfo {
+  readonly endsAt: string;
+  /** Everyone in the demo company. The visitor can act as any of them. */
+  readonly people: readonly Pick<Me, "employeeId" | "name" | "role">[];
 }
 export interface RequestDetail {
   readonly request: LeaveRequest;
   readonly history: readonly AuditEvent[];
 }
 export interface ApiError {
-  readonly code: RequestErrorCode | "signed_out" | "forbidden_origin" | "fault";
+  readonly code:
+    | RequestErrorCode
+    | "signed_out"
+    | "forbidden_origin"
+    | "too_many_requests"
+    | "fault";
   readonly message: string;
 }
 export type { AuditEvent, LeaveBalance, LeaveRequest };
@@ -46,6 +66,7 @@ const STATUS_BY_CODE = {
   too_many_drafts: 409,
   overlapping_leave: 409,
   insufficient_balance: 409,
+  demo_full: 503,
 } as const satisfies Record<RequestErrorCode, number>;
 
 const leaveInput = z.strictObject({
@@ -62,10 +83,11 @@ const decision = z.discriminatedUnion("outcome", [
   z.strictObject({ version, outcome: z.literal("approve") }),
   z.strictObject({ version, outcome: z.literal("reject"), reason: z.string() }),
 ]);
+const person = z.strictObject({ employeeId: z.string() });
 const year = z.coerce.number().int().min(2000).max(2100);
 
 interface ApiEnv {
-  Bindings: { readonly DB: D1Database };
+  Bindings: { readonly DB: D1Database; readonly PERSON_LIMITER: RateLimit };
   Variables: { readonly session: Session; readonly service: RequestService };
 }
 
@@ -78,8 +100,24 @@ api.use(async (c, next) => {
   if (c.req.method !== "GET" && c.req.header("origin") !== new URL(c.req.url).origin) {
     return c.json(failure("forbidden_origin", "This request came from another site."), 403);
   }
+  return next();
+});
+
+/** The one route that needs no session: it starts one, in a demo company made for this visitor. */
+api.post("/demo", async (c) => {
+  const now = new Date();
+  const { employeeId, endsAt } = await createDemo(c.env.DB, now);
+  c.header("set-cookie", await startSession(c.env.DB, employeeId, now, endsAt));
+  return c.body(null, 204);
+});
+
+api.use(async (c, next) => {
   const session = await readSession(c.env.DB, c.req.raw, new Date());
   if (!session) return c.json(failure("signed_out", "Sign in to continue."), 401);
+  if (c.req.method !== "GET") {
+    const key = `browser:${session.actor.employeeId}`;
+    if (!(await c.env.PERSON_LIMITER.limit({ key })).success) return tooManyRequests();
+  }
   c.set("session", session);
   c.set("service", new RequestService(c.env.DB));
   return next();
@@ -94,10 +132,22 @@ api.onError((error, c) => {
 });
 api.notFound((c) => c.json(failure("not_found", "There is nothing here."), 404));
 
-api.get("/me", (c) => {
-  const { actor, name, role, companyName } = c.var.session;
+api.get("/me", async (c) => {
+  const { actor, name, role, companyName, demoEndsAt } = c.var.session;
   const today = malaysiaDateOf(new Date());
-  return c.json({ employeeId: actor.employeeId, name, role, companyName, today } satisfies Me);
+  const demo = demoEndsAt
+    ? { endsAt: demoEndsAt, people: await demoPeople(c.env.DB, actor.companyId) }
+    : null;
+  const { employeeId } = actor;
+  return c.json({ employeeId, name, role, companyName, today, demo } satisfies Me);
+});
+
+api.post("/demo/person", async (c) => {
+  const { employeeId } = parse(person, await body(c.req.raw));
+  if (!(await switchDemoPerson(c.env.DB, c.req.raw, employeeId))) {
+    throw new RequestError("not_found", "There is no one with that ID in this demo.");
+  }
+  return c.body(null, 204);
 });
 
 api.post("/sign-out", async (c) => {
@@ -163,6 +213,16 @@ api.post("/requests/:id/decision", async (c) => {
   const { service, session } = c.var;
   return c.json(await service.decide(session.actor, c.req.param("id"), input.version, input));
 });
+
+async function demoPeople(db: D1Database, companyId: string): Promise<DemoInfo["people"]> {
+  const { results } = await db
+    .prepare(
+      "SELECT id AS employeeId, name, role FROM employees WHERE company_id = ? ORDER BY name",
+    )
+    .bind(companyId)
+    .all<DemoInfo["people"][number]>();
+  return results;
+}
 
 function failure(code: ApiError["code"], message: string): { readonly error: ApiError } {
   return { error: { code, message } };
