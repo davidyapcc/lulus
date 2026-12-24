@@ -11,6 +11,8 @@ export default defineConfig({
   },
   test: {
     include: ["test/**/*.test.ts"],
+    // The tests use a real database, which can be several times slower on a CI runner.
+    testTimeout: 20_000,
     // Bundled by Vitest, so the alias above reaches its import.
     server: { deps: { inline: ["@cloudflare/workers-oauth-provider"] } },
     coverage: {
