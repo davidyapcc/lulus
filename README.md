@@ -72,7 +72,7 @@ Every change to `main` is deployed to Cloudflare Workers by [deploy.yml](.github
 | Secret | What for |
 | --- | --- |
 | `CLOUDFLARE_ACCOUNT_ID` | The account to deploy to |
-| `CLOUDFLARE_API_TOKEN` | A token that can edit Workers scripts, Workers KV and D1 |
+| `CLOUDFLARE_API_TOKEN` | An account token with Workers: Admin, Workers KV Storage: Edit and D1: Edit. Workers: Edit can't create the site the first time |
 | `OAUTH_GITHUB_CLIENT_ID`, `OAUTH_GITHUB_CLIENT_SECRET` | Optional. A GitHub OAuth App with the callback URL `https://<your site>/callback`. Without it only the demo works |
 
 The first run creates the database. Each run applies new migrations before it deploys, then checks the live site with `scripts/smoke.sh`.
