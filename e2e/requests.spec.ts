@@ -184,6 +184,15 @@ test("a manager is warned about an expense that was claimed twice", async ({ bro
   await expect(warning).toContainText("Another claim has the same amount and date");
   await warning.getByRole("link", { name: "Aina: Travel, RM 88.80" }).click();
   await expect(mei.getByText("Parking at the airport")).toBeVisible();
+  // A reason she starts typing about one claim doesn't follow her to the other.
+  await mei.getByRole("button", { name: "Reject", exact: true }).click();
+  const reason = mei.getByLabel("Reason, which the employee will see");
+  await reason.fill("Claimed twice");
+  await warning.getByRole("link").click();
+  await expect(mei.getByText("Airport parking")).toBeVisible();
+  await expect(reason).toBeHidden();
+  await warning.getByRole("link").click();
+  await expect(mei.getByText("Parking at the airport")).toBeVisible();
   // It's only a warning, so the first one can be approved. The second then says so.
   await mei.getByRole("button", { name: "Approve" }).click();
   await expect(mei.getByText("Approved by Mei")).toBeVisible();

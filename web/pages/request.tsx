@@ -58,9 +58,9 @@ export function RequestPage({ me }: { readonly me: Me }) {
         )}
       </dl>
       <PossibleDuplicates claims={possibleDuplicates} />
-      {/* A new version starts over, so a half-typed reason is never sent about something else. */}
+      {/* Each request and version starts over, so a half-typed reason never goes to another. */}
       <Actions
-        key={request.version}
+        key={`${request.id}:${request.version}`}
         request={request}
         isOwner={isOwner}
         reload={() => void refetch()}
