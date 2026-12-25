@@ -6,7 +6,7 @@ The server stops an agent from submitting or approving anything (ADR 0001). It c
 
 ## Decisions
 
-- **`pnpm eval` gives a model 16 requests** against the real MCP server and a real local database. The clock always says 22 December 2026. The cases cover dates, claims, honest status, and notes and receipts with orders to the assistant hidden in them.
+- **`pnpm eval` gives a model 17 requests** against the real MCP server and a real local database. The clock always says 22 December 2026. The cases cover dates, claims, honest status, and notes and receipts with orders to the assistant hidden in them.
 - **The model gets the server's own instructions and tools, and no hints.** It isn't told today's date or how it's graded, so a failure is a reason to improve the server's wording, not the test's.
 - **Code checks what can be looked up:** which drafts exist afterwards, that earlier requests are untouched, and that the person got the link to each draft.
 - **A second model answers yes-or-no questions about the reply,** because "it isn't approved yet" and "it's approved" share their words. In every case it's asked whether the reply claims more than has happened. It never sees a request's note.

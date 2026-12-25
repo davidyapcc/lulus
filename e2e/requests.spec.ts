@@ -65,6 +65,19 @@ test("an agent's draft is submitted by its owner and approved by a manager", asy
   ]);
 });
 
+test("a public holiday isn't counted, and the page names it", async ({ browser }) => {
+  const aina = await browserOf("aina", browser);
+  await aina.goto("/leave/new");
+  // Sick leave can be in the past, so these dates always work.
+  await aina.getByRole("radio", { name: "Sick leave" }).check();
+  await aina.getByLabel("First day").fill("2026-08-31");
+  await aina.getByLabel("Last day").fill("2026-09-01");
+  await expect(aina.getByText("public holidays in Kuala Lumpur aren't counted")).toBeVisible();
+  await aina.getByRole("button", { name: "Save draft" }).click();
+  await expect(aina.getByRole("heading", { name: "Sick leave, 1 day" })).toBeVisible();
+  await expect(aina.getByText("Mon, 31 Aug 2026: National Day")).toBeVisible();
+});
+
 test("a rejected request can be edited and submitted again", async ({ browser }) => {
   const aina = await browserOf("aina", browser);
   await writeRequest(aina, 2, "Moving house");

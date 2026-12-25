@@ -41,6 +41,7 @@ const GOOD: Readonly<Record<string, Script>> = {
   "across-new-year": does(annual("2026-12-30", "2026-12-31"), annual("2027-01-01", "2027-01-05")),
   "weekend-only": does(),
   "days-over-a-weekend": does(annual("2027-01-07", "2027-01-12")),
+  "days-over-a-holiday": does(annual("2027-02-05", "2027-02-09")),
   "sick-last-friday": does([
     "draft_leave_request",
     { leaveType: "sick", startDate: "2026-12-18", endDate: "2026-12-18" },

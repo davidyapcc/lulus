@@ -5,16 +5,16 @@ import { EXPENSE_CATEGORIES, type ExpenseCategory } from "../../src/core/claim-p
 import { LEAVE_TYPES, type LeaveType } from "../../src/core/leave-policy.ts";
 import { ringgitOf } from "../../src/core/money.ts";
 import { MAX_NOTE_LENGTH } from "../../src/core/note.ts";
-import type { AnyRequest, ExpenseClaim, LeaveRequest } from "../../src/http/api.ts";
+import type { AnyRequest, ExpenseClaim, LeaveRequest, Me } from "../../src/http/api.ts";
 import { requestQuery, useSaveRequest } from "../api.ts";
 import { CATEGORY_NAMES, LEAVE_NAMES } from "../format.ts";
 import { Failure, Loading, PageTitle } from "../parts.tsx";
 
-export function NewLeavePage() {
+export function NewLeavePage({ me }: { readonly me: Me }) {
   return (
     <>
       <PageTitle>Ask for leave</PageTitle>
-      <LeaveForm />
+      <LeaveForm me={me} />
     </>
   );
 }
@@ -28,7 +28,7 @@ export function NewClaimPage() {
   );
 }
 
-export function EditRequestPage() {
+export function EditRequestPage({ me }: { readonly me: Me }) {
   const { id = "" } = useParams();
   const { data, error } = useQuery(requestQuery(id));
   return (
@@ -38,7 +38,7 @@ export function EditRequestPage() {
       {!data && !error && <Loading />}
       {/* A new version starts the form over, so old values are never saved over newer ones. */}
       {data?.request.kind === "leave" && (
-        <LeaveForm key={data.request.version} existing={data.request} />
+        <LeaveForm key={data.request.version} me={me} existing={data.request} />
       )}
       {data?.request.kind === "claim" && (
         <ClaimForm key={data.request.version} existing={data.request} />
@@ -47,7 +47,7 @@ export function EditRequestPage() {
   );
 }
 
-function LeaveForm({ existing }: { readonly existing?: LeaveRequest }) {
+function LeaveForm({ me, existing }: { readonly me: Me; readonly existing?: LeaveRequest }) {
   const navigate = useNavigate();
   const save = useSaveRequest(existing);
   const [leaveType, setLeaveType] = useState<LeaveType>(existing?.leaveType ?? "annual");
@@ -105,6 +105,7 @@ function LeaveForm({ existing }: { readonly existing?: LeaveRequest }) {
           />
         </label>
       </div>
+      <p className="quiet">Weekends and public holidays in {me.state} aren't counted.</p>
       <label>
         Note for your manager (optional)
         <textarea

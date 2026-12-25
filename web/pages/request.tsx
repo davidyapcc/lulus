@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { MAX_NOTE_LENGTH } from "../../src/core/note.ts";
-import type { AnyRequest, AuditEvent, Me } from "../../src/http/api.ts";
+import type { AnyRequest, AuditEvent, LeaveRequest, Me } from "../../src/http/api.ts";
 import { requestQuery, useRequestAction } from "../api.ts";
 import {
   ACTION_NAMES,
@@ -41,6 +41,7 @@ export function RequestPage({ me }: { readonly me: Me }) {
           <>
             <Fact name="Dates">{formatDates(request)}</Fact>
             <Fact name="Working days">{request.days}</Fact>
+            <Holidays holidays={request.holidays} />
           </>
         ) : (
           <>
@@ -74,6 +75,22 @@ function Fact({ name, children }: { readonly name: string; readonly children: Re
       <dt>{name}</dt>
       <dd>{children}</dd>
     </div>
+  );
+}
+
+/** Why there are fewer working days than the dates suggest. */
+function Holidays({ holidays }: Pick<LeaveRequest, "holidays">) {
+  if (holidays?.length === 0) return null;
+  return (
+    <Fact name="Public holidays">
+      {holidays === null
+        ? "Not checked, so any in these dates count as working days"
+        : holidays.map(({ date, name }) => (
+            <div key={date}>
+              {formatDate(date)}: {name}
+            </div>
+          ))}
+    </Fact>
   );
 }
 

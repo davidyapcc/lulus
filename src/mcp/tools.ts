@@ -55,7 +55,13 @@ const leaveRequest = z.object({
   leaveType,
   startDate: z.string(),
   endDate: z.string(),
-  days: z.number().describe("Working days, counted by the server."),
+  days: z.number().describe("Working days, counted by the server. This is what the leave uses."),
+  holidays: z
+    .array(z.object({ date: z.string(), name: z.string() }))
+    .nullable()
+    .describe(
+      "Public holidays in these dates, in the state where the person works. They aren't in `days`. Null if Lulus doesn't have that year's holidays, so any there are were counted as working days.",
+    ),
 });
 const expenseClaim = z.object({
   kind: z.literal("claim"),
@@ -96,6 +102,7 @@ export function registerTools(server: McpServer, context: ToolsContext): void {
     startDate: leave.startDate,
     endDate: leave.endDate,
     days: leave.days,
+    holidays: leave.holidays && [...leave.holidays],
   });
   const describeClaim = (claim: ExpenseClaim): z.infer<typeof expenseClaim> => ({
     kind: claim.kind,
@@ -169,7 +176,7 @@ export function registerTools(server: McpServer, context: ToolsContext): void {
     {
       title: "Draft a leave request",
       description:
-        "Saves a draft leave request for the signed-in person and returns a link for them to review and submit it. It does not ask anyone for leave. Weekends inside the dates aren't counted. To change a draft, discard it and save a new one.",
+        "Saves a draft leave request for the signed-in person and returns a link for them to review and submit it. It does not ask anyone for leave. Weekends and public holidays inside the dates aren't counted. To change a draft, discard it and save a new one.",
       inputSchema: z.strictObject({
         leaveType,
         startDate: date,

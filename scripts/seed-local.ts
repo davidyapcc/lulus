@@ -7,8 +7,8 @@ import { getPlatformProxy } from "wrangler";
 
 const COMPANY_ID = "local-company";
 const PEOPLE = [
-  { id: "aina", name: "Aina", role: "employee", start: "2024-03-01" },
-  { id: "mei", name: "Mei", role: "manager", start: "2020-01-01" },
+  { id: "aina", name: "Aina", role: "employee", start: "2024-03-01", state: "Kuala Lumpur" },
+  { id: "mei", name: "Mei", role: "manager", start: "2020-01-01", state: "Kuala Lumpur" },
 ];
 
 const [login, as = "aina"] = process.argv.slice(2);
@@ -27,13 +27,13 @@ try {
     db
       .prepare("INSERT OR IGNORE INTO companies (id, name, created_at) VALUES (?, ?, ?)")
       .bind(COMPANY_ID, "Kedai Contoh", new Date().toISOString()),
-    ...PEOPLE.map(({ id, name, role, start }) =>
+    ...PEOPLE.map(({ id, name, role, start, state }) =>
       db
         .prepare(
-          `INSERT OR IGNORE INTO employees (id, company_id, name, role, employment_start)
-           VALUES (?, ?, ?, ?, ?)`,
+          `INSERT OR IGNORE INTO employees (id, company_id, name, role, employment_start, state)
+           VALUES (?, ?, ?, ?, ?, ?)`,
         )
-        .bind(id, COMPANY_ID, name, role, start),
+        .bind(id, COMPANY_ID, name, role, start, state),
     ),
     // One account signs in as one person.
     db.prepare("UPDATE employees SET github_id = NULL WHERE github_id = ?").bind(account.id),

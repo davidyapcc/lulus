@@ -57,7 +57,7 @@ The most important rules are also database constraints: an agent's event can onl
 
 | Folder | What it holds |
 | --- | --- |
-| [`src/core`](../src/core) | The rules: requests, leave and claim policy, dates, money, demo companies. It knows nothing about HTTP or MCP |
+| [`src/core`](../src/core) | The rules: requests, leave and claim policy, dates, public holidays, money, demo companies. It knows nothing about HTTP or MCP |
 | [`src/mcp`](../src/mcp) | The tools, and the instructions the agent reads |
 | [`src/http`](../src/http) | Sign-in for agents and people, sessions, the web API and rate limits |
 | [`web`](../web) | The React app, served by the same Worker |
@@ -74,12 +74,13 @@ The most important rules are also database constraints: an agent's event can onl
 | Sessions stored in the database, not signed cookies ([ADR 0004](adr/0004-browser-session.md)) | Signing out ends a session at once, even for a copied cookie | A database read on every request |
 | A demo is an ordinary company that ends after a day ([ADR 0005](adr/0005-demo-companies.md)) | No rule needs an exception for the demo | Limits on how many can run at once |
 | Leave and claims are one kind of record ([ADR 0006](adr/0006-expense-claims.md)) | The status changes are written and tested once | Contents live in a second table |
+| Public holidays are a table in the code, not a call to a service ([ADR 0008](adr/0008-public-holidays.md)) | A list comes out once a year, and the count can't fail or change because of someone else's server | Someone has to add each year, and any extra holiday |
 | Evals check the database first, and a judge model second ([ADR 0007](adr/0007-agent-evals.md)) | What was saved is a fact. Only the wording needs a judgement | Paid calls on pull requests that change what the agent sees |
 
 ## Known limits
 
 - **Software that controls a person's signed-in browser is that person, to the server.** An agent with its own browser and someone's cookies could approve.
-- **Public holidays are counted as leave days,** and only Saturday and Sunday are weekends ([ADR 0002](adr/0002-leave-policy.md)).
+- **Public holidays are typed in by hand, once a year.** 2026 and 2027 are in. In any other year they count as leave days, and the app says so ([ADR 0008](adr/0008-public-holidays.md)).
 - **Claims have no receipts or payments,** and nothing warns about the same expense claimed twice ([ADR 0006](adr/0006-expense-claims.md)).
 - **It runs on Cloudflare's free plan.** A script working hard enough could use up the day's database writes and stop the site until 00:00 UTC ([ADR 0005](adr/0005-demo-companies.md)).
 - **Each eval case runs once,** so a pass is evidence, not a success rate ([ADR 0007](adr/0007-agent-evals.md)).

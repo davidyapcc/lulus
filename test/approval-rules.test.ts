@@ -209,7 +209,12 @@ describe("rule 5: every change is logged", () => {
       ["submit", "Aina", "browser", "draft", "submitted", null],
       ["reject", "Mei", "browser", "submitted", "rejected", "Stocktake week"],
     ]);
-    expect(history[0]?.snapshot).toEqual({ kind: "leave", ...THREE_DAYS, days: 3 });
+    expect(history[0]?.snapshot).toEqual({
+      kind: "leave",
+      ...THREE_DAYS,
+      days: 3,
+      holidays: [],
+    });
     for (const { snapshot } of history.slice(1)) expect(snapshot).toMatchObject({ days: 2 });
     // The note wasn't edited, so it's still labelled as the agent's.
     expect(await service.get(aina, draft.id)).toMatchObject({ noteChannel: "agent" });

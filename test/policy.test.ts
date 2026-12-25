@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { malaysiaDateOf, workingDays } from "../src/core/dates.ts";
+import { malaysiaDateOf } from "../src/core/dates.ts";
 import { entitledDays } from "../src/core/leave-policy.ts";
 import { MAX_NOTE_LENGTH, parseNote } from "../src/core/note.ts";
 
@@ -24,11 +24,6 @@ describe("leave entitlement (Employment Act 1955, s60E and s60F)", () => {
 });
 
 describe("dates", () => {
-  it("counts Monday to Friday, both ends included", () => {
-    expect(workingDays("2027-01-01", "2027-01-31")).toBe(21);
-    expect(workingDays("2027-01-08", "2027-01-11")).toBe(2);
-  });
-
   it("uses Malaysia's date, not UTC's", () => {
     expect(malaysiaDateOf(new Date("2026-12-31T15:59:59Z"))).toBe("2026-12-31");
     expect(malaysiaDateOf(new Date("2026-12-31T16:00:00Z"))).toBe("2027-01-01");
