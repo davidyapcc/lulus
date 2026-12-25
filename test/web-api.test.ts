@@ -115,6 +115,23 @@ describe("a request in the web app", () => {
     expect(submitted.body).toMatchObject({ status: "submitted" });
   });
 
+  it("warns the manager, and only the manager, when a claim may be a duplicate", async () => {
+    const aina = await appOf(company.aina);
+    const submit = async () => {
+      const { id } = (await aina<ExpenseClaim>("POST", "/requests", { claim: LUNCH })).body;
+      await aina("POST", `/requests/${id}/submit`, { version: 1 });
+      return id;
+    };
+    const [first, second] = [await submit(), await submit()];
+    const mei = await appOf(company.mei);
+    expect((await mei<RequestDetail>("GET", `/requests/${second}`)).body).toMatchObject({
+      possibleDuplicates: [{ id: first, employeeName: "Aina", amountSen: 4590 }],
+    });
+    expect((await aina<RequestDetail>("GET", `/requests/${second}`)).body).toMatchObject({
+      possibleDuplicates: [],
+    });
+  });
+
   it("is refused with a code and a message the app can show", async () => {
     const aina = await appOf(company.aina);
     const { body: draft } = await aina<LeaveRequest>("POST", "/requests", { leave: THREE_DAYS });

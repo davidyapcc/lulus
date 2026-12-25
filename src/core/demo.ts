@@ -75,10 +75,19 @@ export async function createDemo(db: D1Database, now: Date, startedFrom: string)
     note: "Cousin's wedding in Ipoh",
   });
   await service.submit(as(bala, "browser"), draft.id, draft.version);
-  const claim = await service.draftClaim(as(bala, "agent"), {
+  // Bala claimed this lunch himself and Mei approved it. Then his agent drafted it again and he
+  // submitted that too, so Mei has a possible duplicate to look at.
+  const lunch = {
     category: "meals",
     spentOn: malaysiaDateOf(new Date(now.getTime() - 3 * MS_PER_DAY)),
     amount: "86.40",
+  } as const;
+  const earlier = new RequestService(db, () => new Date(now.getTime() - 2 * MS_PER_DAY));
+  const paid = await earlier.draftClaim(as(bala, "browser"), { ...lunch, note: "Supplier lunch" });
+  const { version } = await earlier.submit(as(bala, "browser"), paid.id, paid.version);
+  await earlier.decide(as(mei, "browser"), paid.id, version, { outcome: "approve" });
+  const claim = await service.draftClaim(as(bala, "agent"), {
+    ...lunch,
     note: "Lunch with a supplier in Shah Alam",
   });
   await service.submit(as(bala, "browser"), claim.id, claim.version);

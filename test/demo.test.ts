@@ -7,7 +7,7 @@ import {
   MAX_DEMOS,
   MAX_DEMOS_PER_ADDRESS,
 } from "../src/core/demo.ts";
-import type { AnyRequest, LeaveRequest, Me } from "../src/http/api.ts";
+import type { AnyRequest, LeaveRequest, Me, RequestDetail } from "../src/http/api.ts";
 import { addressOf } from "../src/http/rate-limit.ts";
 import worker, { type Env } from "../src/worker.ts";
 import {
@@ -93,6 +93,10 @@ describe("a demo", () => {
       "Bala: claim",
       "Bala: leave",
     ]);
+    const claim = queue.find((r) => r.kind === "claim") as AnyRequest;
+    expect(await get<RequestDetail>(`/requests/${claim.id}`)).toMatchObject({
+      possibleDuplicates: [{ employeeName: "Bala", status: "approved" }],
+    });
   });
 
   it("lets one visitor submit as the employee and approve as the manager", async () => {
@@ -275,7 +279,7 @@ describe("the hourly clean-up", () => {
       (n, i) => Number(n) - Number(before[i]),
     );
     // The real company with its draft, and the demo with a millisecond left.
-    expect(added).toEqual([2, 7, 4, 3, 1, 6]);
+    expect(added).toEqual([2, 7, 5, 3, 2, 9]);
     expect((await visitor.open(`${ORIGIN}/api/me`)).status).toBe(401);
   });
 

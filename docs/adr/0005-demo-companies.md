@@ -6,7 +6,7 @@ Someone who hears about Lulus should be able to try both sides of it, and their 
 
 ## Decisions
 
-- **Each visitor gets a company of their own:** two employees and a manager, all made up, with a draft to submit and a request to decide. It is an ordinary company with an end time, so every rule runs exactly as it does elsewhere. There is no demo mode in the request service.
+- **Each visitor gets a company of their own:** two employees and a manager, all made up, with a draft to submit, and requests to decide that include a possible duplicate. It is an ordinary company with an end time, so every rule runs exactly as it does elsewhere. There is no demo mode in the request service.
 - **Playing both sides means switching person, not merging them.** The visitor's session is moved from one employee to another in the same demo. Aina still can't approve her own leave, and the audit log names who did what.
 - **Only a session in a demo can switch**, and only to someone in that demo. One database statement checks both.
 - **An agent connects without GitHub if the browser that allows it is in a demo.** The consent page says who it will connect as, and Allow is refused if the browser has changed person since. The token holds that employee's ID instead of a GitHub ID, and has the same one scope, `requests:draft`.

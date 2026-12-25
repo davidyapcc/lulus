@@ -254,6 +254,26 @@ export class RequestService {
     return results.map((event) => ({ ...event, snapshot: JSON.parse(event.snapshot) }));
   }
 
+  /**
+   * Other claims in the company for the same amount on the same day, which may be the same expense.
+   * Only for a manager while they can decide this one: it would tell anyone else what their
+   * colleagues claimed. Only claims that are waiting or approved, because no other can be paid.
+   */
+  async possibleDuplicates(actor: Actor, id: string): Promise<ExpenseClaim[]> {
+    const request = await this.get(actor, id);
+    const isOwner = request.employeeId === actor.employeeId;
+    if (request.kind !== "claim" || request.status !== "submitted" || isOwner) return [];
+    const { results } = await this.#db
+      .prepare(
+        `${SELECT_REQUEST} WHERE r.company_id = ? AND r.id <> ? AND c.spent_on = ?
+           AND c.amount_sen = ? AND r.status IN ('submitted', 'approved')
+         ORDER BY r.created_at, r.id`,
+      )
+      .bind(actor.companyId, id, request.spentOn, request.amountSen)
+      .all<RequestRow>();
+    return results.map((row) => requestOf(row) as ExpenseClaim);
+  }
+
   /** Saves a leave draft. Saving and discarding drafts are the only changes an agent can make. */
   async draftLeave(actor: Actor, input: LeaveInput): Promise<LeaveRequest> {
     const content = this.#parseLeave(await this.#employee(actor), input);
