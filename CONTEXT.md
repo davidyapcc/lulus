@@ -10,6 +10,10 @@ _Avoid_: application, ticket, form
 A request to be paid back for one work expense, in ringgit.
 _Avoid_: reimbursement, expense report (which would hold several)
 
+**Possible duplicate**:
+Another claim in the company for the same amount on the same day that is waiting for a decision or approved. The manager is warned and decides whether it's the same expense.
+_Avoid_: duplicate (nobody has checked yet), fraud
+
 **Draft**:
 A request only its owner can see, along with what it said before it was submitted. It holds no leave days.
 

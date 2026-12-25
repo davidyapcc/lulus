@@ -48,6 +48,8 @@ export interface DemoInfo {
 export interface RequestDetail {
   readonly request: AnyRequest;
   readonly history: readonly AuditEvent[];
+  /** Other claims that may be for the same expense. Always empty for anyone who can't decide it. */
+  readonly possibleDuplicates: readonly ExpenseClaim[];
 }
 export interface ApiError {
   readonly code:
@@ -194,11 +196,12 @@ api.get("/queue", async (c) => c.json(await c.var.service.listToDecide(c.var.ses
 api.get("/requests/:id", async (c) => {
   const { service, session } = c.var;
   const id = c.req.param("id");
-  const [request, history] = await Promise.all([
+  const [request, history, possibleDuplicates] = await Promise.all([
     service.get(session.actor, id),
     service.history(session.actor, id),
+    service.possibleDuplicates(session.actor, id),
   ]);
-  return c.json({ request, history } satisfies RequestDetail);
+  return c.json({ request, history, possibleDuplicates } satisfies RequestDetail);
 });
 
 api.post("/requests", async (c) => {

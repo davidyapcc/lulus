@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
+  type Actor,
   type ClaimInput,
   type ExpenseClaim,
   MAX_DRAFTS,
@@ -194,5 +195,86 @@ describe("an expense claim", () => {
     await expect(
       service.draftClaim(company.bala, { ...LUNCH, spentOn: "2026-11-30" }),
     ).rejects.toMatchObject({ message: expect.stringContaining("before the job") });
+  });
+});
+
+describe("a possible duplicate", () => {
+  /** A claim that is waiting for a manager. */
+  const submitted = async (owner: Actor, change: Partial<ClaimInput> = {}) => {
+    const { id } = await service.draftClaim(owner, { ...LUNCH, ...change });
+    await service.submit(owner, id, 1);
+    return id;
+  };
+  const duplicatesOf = async (id: string, actor = company.mei) =>
+    (await service.possibleDuplicates(actor, id)).map((claim) => claim.id);
+
+  it("is a claim for the same amount on the same day, whatever else it says", async () => {
+    const { aina } = company;
+    const first = await submitted(aina);
+    const second = await submitted(aina, { category: "other", note: "Food" });
+    expect(await duplicatesOf(first)).toEqual([second]);
+    expect(await duplicatesOf(second)).toEqual([first]);
+  });
+
+  it("can be a colleague's, because two people can claim one bill", async () => {
+    const { aina, bala, mei } = company;
+    const own = await submitted(mei);
+    const balas = await submitted(bala);
+    const id = await submitted(aina);
+    expect(new Set(await duplicatesOf(id))).toEqual(new Set([own, balas]));
+  });
+
+  it("isn't a claim for another amount, another day or at another company", async () => {
+    const { aina } = company;
+    const id = await submitted(aina);
+    await submitted(aina, { amount: "45.91" });
+    await submitted(aina, { spentOn: "2026-12-20" });
+    await submitted((await addCompany(testDb.db)).aina);
+    expect(await duplicatesOf(id)).toEqual([]);
+  });
+
+  it("is only a claim that is waiting or approved, so a colleague's draft stays private", async () => {
+    const { aina, bala, mei } = company;
+    const id = await submitted(aina);
+    const other = await submitted(bala);
+    await service.withdraw(bala, other, 2);
+    expect(await duplicatesOf(id)).toEqual([]);
+    await service.submit(bala, other, 3);
+    expect(await duplicatesOf(id)).toEqual([other]);
+    await service.decide(mei, other, 4, { outcome: "reject", reason: "Aina paid" });
+    expect(await duplicatesOf(id)).toEqual([]);
+    const approved = await submitted(bala);
+    await service.decide(mei, approved, 2, { outcome: "approve" });
+    expect(await duplicatesOf(id)).toEqual([approved]);
+  });
+
+  it("is only a warning: the claim can still be approved, and then has none", async () => {
+    const { aina, mei } = company;
+    await submitted(aina);
+    const id = await submitted(aina);
+    expect(await duplicatesOf(id)).toHaveLength(1);
+    expect(await service.decide(mei, id, 2, { outcome: "approve" })).toMatchObject({
+      status: "approved",
+    });
+    expect(await duplicatesOf(id)).toEqual([]);
+  });
+
+  it("is shown to nobody but a manager who can decide the claim", async () => {
+    const { aina, ainaAgent, bala, mei } = company;
+    const ainas = await submitted(aina);
+    const meis = await submitted(mei);
+    expect(await duplicatesOf(ainas, aina)).toEqual([]);
+    expect(await duplicatesOf(ainas, ainaAgent)).toEqual([]);
+    expect(await duplicatesOf(meis, mei)).toEqual([]);
+    const refused = { code: "not_found" };
+    await expect(duplicatesOf(ainas, bala)).rejects.toMatchObject(refused);
+    await expect(duplicatesOf(ainas, { ...mei, channel: "agent" })).rejects.toMatchObject(refused);
+  });
+
+  it("is never found for leave", async () => {
+    const { aina, mei } = company;
+    const { id } = await service.draftLeave(aina, THREE_DAYS);
+    await service.submit(aina, id, 1);
+    expect(await duplicatesOf(id, mei)).toEqual([]);
   });
 });

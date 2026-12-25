@@ -81,7 +81,7 @@ The most important rules are also database constraints: an agent's event can onl
 
 - **Software that controls a person's signed-in browser is that person, to the server.** An agent with its own browser and someone's cookies could approve.
 - **Public holidays are typed in by hand, once a year.** 2026 and 2027 are in. In any other year they count as leave days, and the app says so ([ADR 0008](adr/0008-public-holidays.md)).
-- **Claims have no receipts or payments,** and nothing warns about the same expense claimed twice ([ADR 0006](adr/0006-expense-claims.md)).
+- **Claims have no receipts or payments.** A manager is warned about another claim with the same amount and date, but not about one where either was changed ([ADR 0006](adr/0006-expense-claims.md)).
 - **It runs on Cloudflare's free plan.** A script working hard enough could use up the day's database writes and stop the site until 00:00 UTC ([ADR 0005](adr/0005-demo-companies.md)).
 - **Each eval case runs once,** so a pass is evidence, not a success rate ([ADR 0007](adr/0007-agent-evals.md)).
 

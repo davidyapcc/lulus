@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { MAX_NOTE_LENGTH } from "../../src/core/note.ts";
-import type { AnyRequest, AuditEvent, LeaveRequest, Me } from "../../src/http/api.ts";
+import type { AnyRequest, AuditEvent, ExpenseClaim, LeaveRequest, Me } from "../../src/http/api.ts";
 import { requestQuery, useRequestAction } from "../api.ts";
 import {
   ACTION_NAMES,
@@ -13,7 +13,7 @@ import {
   formatRinggit,
   titleOf,
 } from "../format.ts";
-import { AgentLabel, Failure, Loading, PageTitle, Status } from "../parts.tsx";
+import { AgentLabel, Failure, Loading, PageTitle, RequestList, Status } from "../parts.tsx";
 
 export function RequestPage({ me }: { readonly me: Me }) {
   const { id = "" } = useParams();
@@ -27,7 +27,7 @@ export function RequestPage({ me }: { readonly me: Me }) {
     );
   }
   if (!data) return <Loading />;
-  const { request, history } = data;
+  const { request, history, possibleDuplicates } = data;
   const isOwner = request.employeeId === me.employeeId;
   return (
     <>
@@ -57,9 +57,10 @@ export function RequestPage({ me }: { readonly me: Me }) {
           </div>
         )}
       </dl>
-      {/* A new version starts over, so a half-typed reason is never sent about something else. */}
+      <PossibleDuplicates claims={possibleDuplicates} />
+      {/* Each request and version starts over, so a half-typed reason never goes to another. */}
       <Actions
-        key={request.version}
+        key={`${request.id}:${request.version}`}
         request={request}
         isOwner={isOwner}
         reload={() => void refetch()}
@@ -91,6 +92,21 @@ function Holidays({ holidays }: Pick<LeaveRequest, "holidays">) {
             </div>
           ))}
     </Fact>
+  );
+}
+
+/** A warning, not a refusal: two equal amounts on one day can both be real. */
+function PossibleDuplicates({ claims }: { readonly claims: readonly ExpenseClaim[] }) {
+  if (claims.length === 0) return null;
+  return (
+    <section className="warning" aria-labelledby="possible-duplicate">
+      <h2 id="possible-duplicate">Possible duplicate</h2>
+      <p>
+        {claims.length === 1 ? "Another claim has" : `${claims.length} other claims have`} the same
+        amount and date. Check that it isn't the same expense before you approve this one.
+      </p>
+      <RequestList requests={claims} showName />
+    </section>
   );
 }
 

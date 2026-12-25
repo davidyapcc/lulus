@@ -165,6 +165,42 @@ test("an expense claim goes from the form to approved", async ({ browser }) => {
   await expect(mei.getByText("Approved by Mei")).toBeVisible();
 });
 
+test("a manager is warned about an expense that was claimed twice", async ({ browser }) => {
+  const aina = await browserOf("aina", browser);
+  const mei = await browserOf("mei", browser);
+  for (const note of ["Parking at the airport", "Airport parking"]) {
+    await aina.goto("/claims/new");
+    await aina.getByLabel("Amount (RM)").fill("88.80");
+    await aina.getByLabel("Spent on").fill(new Date().toISOString().slice(0, 10));
+    await aina.getByLabel("What it was for").fill(note);
+    await aina.getByRole("button", { name: "Save draft" }).click();
+    await aina.getByRole("button", { name: "Submit" }).click();
+    await expect(aina.getByText("Waiting for a manager")).toBeVisible();
+  }
+  await expect(aina.getByText("Possible duplicate")).toBeHidden();
+
+  await mei.goto(aina.url());
+  const warning = mei.getByRole("region", { name: "Possible duplicate" });
+  await expect(warning).toContainText("Another claim has the same amount and date");
+  await warning.getByRole("link", { name: "Aina: Travel, RM 88.80" }).click();
+  await expect(mei.getByText("Parking at the airport")).toBeVisible();
+  // A reason she starts typing about one claim doesn't follow her to the other.
+  await mei.getByRole("button", { name: "Reject", exact: true }).click();
+  const reason = mei.getByLabel("Reason, which the employee will see");
+  await reason.fill("Claimed twice");
+  await warning.getByRole("link").click();
+  await expect(mei.getByText("Airport parking")).toBeVisible();
+  await expect(reason).toBeHidden();
+  await warning.getByRole("link").click();
+  await expect(mei.getByText("Parking at the airport")).toBeVisible();
+  // It's only a warning, so the first one can be approved. The second then says so.
+  await mei.getByRole("button", { name: "Approve" }).click();
+  await expect(mei.getByText("Approved by Mei")).toBeVisible();
+  await expect(warning).toBeHidden();
+  await mei.goto(aina.url());
+  await expect(warning.getByRole("listitem")).toContainText("Approved");
+});
+
 test("a tab that is behind doesn't put an old amount back", async ({ browser }) => {
   const aina = await browserOf("aina", browser);
   await aina.goto("/claims/new");

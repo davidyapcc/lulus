@@ -18,7 +18,7 @@ An agent that can call an "approve" tool can be talked into calling it, by a mis
 | --- | --- |
 | **AI agent** | An [MCP](https://modelcontextprotocol.io) server with 5 tools that Claude or another client signs in to with OAuth. In CI, a real model gets 17 requests, and is checked on dates, on honesty about status, and on ignoring hidden instructions |
 | **Backend** | One set of rules for agents and people, on Cloudflare Workers and D1. Leave days follow the Employment Act and each state's public holidays. Changes that arrive at the same moment can't both win, and every change is in an append-only log |
-| **Web app** | React: write, submit and withdraw requests, a manager's approval queue, and a private made-up company for each demo visitor |
+| **Web app** | React: write, submit and withdraw requests, a manager's approval queue with a warning when an expense may have been claimed twice, and a private made-up company for each demo visitor |
 | **Quality** | TypeScript throughout. CI requires 100% test coverage of the server code, runs browser tests from draft to approval, and every merge deploys |
 
 How it fits together: **[Architecture](docs/architecture.md)**.
@@ -69,7 +69,7 @@ Browser tests, agent evals, GitHub sign-in and deploying: [Development](docs/dev
 
 ## Limits
 
-This is a demo, not an HR product. Use made-up people only. There are no receipts or payments, and nothing warns about a claim made twice. [Architecture](docs/architecture.md#known-limits) has the rest.
+This is a demo, not an HR product. Use made-up people only. There are no receipts or payments. [Architecture](docs/architecture.md#known-limits) has the rest.
 
 ## License
 
