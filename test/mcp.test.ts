@@ -89,6 +89,18 @@ describe("draft_leave_request", () => {
     expect(JSON.parse(text)).toEqual(output);
   });
 
+  it("tells the agent which public holidays aren't counted", async () => {
+    const dates = { leaveType: "annual", startDate: "2027-05-17", endDate: "2027-05-21" };
+    const { output } = await call("draft_leave_request", dates);
+    expect(output.request).toMatchObject({
+      days: 3,
+      holidays: [
+        { date: "2027-05-17", name: "Hari Raya Qurban" },
+        { date: "2027-05-20", name: "Wesak Day" },
+      ],
+    });
+  });
+
   it("works without a note", async () => {
     const { note, ...dates } = THREE_DAYS;
     const { output } = await call("draft_leave_request", dates);

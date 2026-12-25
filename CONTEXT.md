@@ -41,6 +41,14 @@ _Avoid_: user
 A number that goes up by one with every change to a request. Every write names the version it was based on.
 _Avoid_: revision
 
+**Working day**:
+A day that isn't a weekend or a public holiday in the state where the person works. Leave is counted in these.
+_Avoid_: business day, weekday (a public holiday can be one)
+
+**Replacement**:
+The working day given back for a public holiday that falls on a rest day or on another holiday. It is a public holiday too.
+_Avoid_: substitute, day in lieu, observed holiday
+
 **Held days**:
 Working days in submitted leave, set aside until a manager decides.
 _Avoid_: pending balance, reserved

@@ -59,10 +59,10 @@ function Pages({ me }: { readonly me: Me }) {
     <Routes>
       <Route index element={<HomePage me={me} />} />
       <Route path="queue" element={<QueuePage />} />
-      <Route path="leave/new" element={<NewLeavePage />} />
+      <Route path="leave/new" element={<NewLeavePage me={me} />} />
       <Route path="claims/new" element={<NewClaimPage />} />
       <Route path="requests/:id" element={<RequestPage me={me} />} />
-      <Route path="requests/:id/edit" element={<EditRequestPage />} />
+      <Route path="requests/:id/edit" element={<EditRequestPage me={me} />} />
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
   );

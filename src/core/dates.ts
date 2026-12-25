@@ -3,8 +3,6 @@ import { RequestError } from "./errors.ts";
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MS_PER_DAY = 86_400_000;
-const SUNDAY = 0;
-const SATURDAY = 6;
 
 const malaysiaDate = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Asia/Kuala_Lumpur",
@@ -33,13 +31,11 @@ export function malaysiaDateOf(instant: Date): string {
   return malaysiaDate.format(instant);
 }
 
-/** Counts Monday to Friday from start to end, both included. Public holidays are not known. */
-export function workingDays(start: string, end: string): number {
-  const last = Date.parse(end);
-  let count = 0;
-  for (let day = Date.parse(start); day <= last; day += MS_PER_DAY) {
-    const weekday = new Date(day).getUTCDay();
-    if (weekday !== SATURDAY && weekday !== SUNDAY) count += 1;
-  }
-  return count;
+/** The day of the week, where 0 is Sunday. */
+export function weekdayOf(date: string): number {
+  return new Date(date).getUTCDay();
+}
+
+export function dayAfter(date: string): string {
+  return new Date(Date.parse(date) + MS_PER_DAY).toISOString().slice(0, 10);
 }

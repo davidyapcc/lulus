@@ -3,7 +3,9 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import { malaysiaDateOf, yearOf } from "./dates.ts";
 import { RequestError } from "./errors.ts";
+import { leaveDays } from "./holidays.ts";
 import { type Actor, type Channel, RequestService } from "./requests.ts";
+import type { State } from "./states.ts";
 
 export const DEMO_HOURS = 24;
 /** Each demo costs database writes, and Cloudflare's free plan allows a fixed number a day. */
@@ -50,12 +52,13 @@ export async function createDemo(db: D1Database, now: Date, startedFrom: string)
     );
   }
   const addEmployee = db.prepare(
-    "INSERT INTO employees (id, company_id, name, role, employment_start) VALUES (?, ?, ?, ?, ?)",
+    `INSERT INTO employees (id, company_id, name, role, employment_start, state)
+     VALUES (?, ?, ?, ?, ?, ?)`,
   );
   await db.batch([
-    addEmployee.bind(aina, companyId, "Aina", "employee", "2024-03-01"),
-    addEmployee.bind(bala, companyId, "Bala", "employee", "2023-06-15"),
-    addEmployee.bind(mei, companyId, "Mei", "manager", "2020-01-01"),
+    addEmployee.bind(aina, companyId, "Aina", "employee", "2024-03-01", "Kuala Lumpur"),
+    addEmployee.bind(bala, companyId, "Bala", "employee", "2023-06-15", "Selangor"),
+    addEmployee.bind(mei, companyId, "Mei", "manager", "2020-01-01", "Kuala Lumpur"),
   ]);
 
   // Both sides have something to do from the start, so a visitor doesn't need an agent to try it.
@@ -63,12 +66,12 @@ export async function createDemo(db: D1Database, now: Date, startedFrom: string)
   const as = (employeeId: string, channel: Channel): Actor => ({ employeeId, companyId, channel });
   await service.draftLeave(as(aina, "agent"), {
     leaveType: "annual",
-    ...weekAhead(now, 5),
+    ...weekAhead(now, 5, "Kuala Lumpur"),
     note: "Family trip to Penang",
   });
   const draft = await service.draftLeave(as(bala, "agent"), {
     leaveType: "annual",
-    ...weekAhead(now, 3),
+    ...weekAhead(now, 3, "Selangor"),
     note: "Cousin's wedding in Ipoh",
   });
   await service.submit(as(bala, "browser"), draft.id, draft.version);
@@ -100,12 +103,17 @@ export async function deleteEndedDemos(db: D1Database, now: Date): Promise<void>
   );
 }
 
-/** Monday to Wednesday, some weeks from now. A week later if those days would cross a year. */
-function weekAhead(now: Date, weeks: number): { startDate: string; endDate: string } {
+/**
+ * Monday to Wednesday, some weeks from now. A week later if those days would cross a year or have a
+ * public holiday, so there are always 3 days to ask for.
+ */
+function weekAhead(now: Date, weeks: number, state: State): { startDate: string; endDate: string } {
   const today = Date.parse(malaysiaDateOf(now));
   const sinceMonday = (new Date(today).getUTCDay() - MONDAY + 7) % 7;
   const monday = today + (weeks * 7 - sinceMonday) * MS_PER_DAY;
   const text = (day: number) => new Date(day).toISOString().slice(0, 10);
   const [startDate, endDate] = [text(monday), text(monday + 2 * MS_PER_DAY)];
-  return yearOf(startDate) === yearOf(endDate) ? { startDate, endDate } : weekAhead(now, weeks + 1);
+  const fits =
+    yearOf(startDate) === yearOf(endDate) && leaveDays(state, startDate, endDate).days === 3;
+  return fits ? { startDate, endDate } : weekAhead(now, weeks + 1, state);
 }

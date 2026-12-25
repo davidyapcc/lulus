@@ -11,9 +11,12 @@ export interface SignedIn {
   readonly draftId: string;
 }
 
-/** Monday to Wednesday of one week in March next year, so each test can have its own dates. */
+/**
+ * Monday to Wednesday of one week in July next year, so each test can have its own dates. Kuala
+ * Lumpur has no public holiday in July until 2029, when one follows the Islamic calendar into it.
+ */
 export function weekNextYear(week: number): { startDate: string; endDate: string } {
-  const monday = new Date(Date.UTC(new Date().getUTCFullYear() + 1, 2, 7 * week));
+  const monday = new Date(Date.UTC(new Date().getUTCFullYear() + 1, 6, 7 * week));
   monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
   const wednesday = new Date(monday);
   wednesday.setUTCDate(monday.getUTCDate() + 2);

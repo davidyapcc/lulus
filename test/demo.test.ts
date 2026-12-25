@@ -115,7 +115,8 @@ describe("a demo", () => {
   });
 
   it.each([
-    ["a weekend", "2026-08-16", "2026-09-14"],
+    ["a weekend", "2026-08-23", "2026-09-21"],
+    ["a day whose fifth week has a public holiday", "2026-08-10", "2026-09-21"],
     ["a day whose fifth week crosses into a new year", "2024-11-25", "2025-01-06"],
   ])("can start on %s", async (_label, day, firstDay) => {
     const { employeeId } = await createDemo(test.db, new Date(`${day}T04:00:00Z`), "x");

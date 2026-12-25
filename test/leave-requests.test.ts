@@ -32,7 +32,7 @@ async function submit(input: LeaveInput) {
   return service.submit(company.aina, draft.id, draft.version);
 }
 
-const tenDays: LeaveInput = { ...THREE_DAYS, startDate: "2027-02-01", endDate: "2027-02-12" };
+const tenDays: LeaveInput = { ...THREE_DAYS, startDate: "2027-04-05", endDate: "2027-04-16" };
 
 describe("balance", () => {
   it("holds submitted days, keeps approved ones and releases withdrawn ones", async () => {
@@ -129,6 +129,76 @@ describe("dates", () => {
     await expect(service.draftLeave(company.aina, input)).rejects.toMatchObject({
       code: "invalid_input",
       message: expect.stringMatching(message),
+    });
+  });
+
+  it("leaves out public holidays, by where the person works", async () => {
+    // Chinese New Year, on a Saturday and a Sunday. Kuala Lumpur gets Monday for the Sunday, and
+    // Kelantan, where people work on Sunday, gets Monday for the Saturday.
+    const newYear: LeaveInput = { ...THREE_DAYS, startDate: "2027-02-05", endDate: "2027-02-09" };
+    expect(await service.draftLeave(company.aina, newYear)).toMatchObject({
+      days: 2,
+      holidays: [{ date: "2027-02-08", name: "Replacement for Chinese New Year, second day" }],
+    });
+    expect(await service.draftLeave(company.bala, newYear)).toMatchObject({
+      days: 1,
+      holidays: [
+        { date: "2027-02-07", name: "Chinese New Year, second day" },
+        { date: "2027-02-08", name: "Replacement for Chinese New Year" },
+      ],
+    });
+  });
+
+  it("refuses leave that has only public holidays, and names them", async () => {
+    const newYearsDay = { ...THREE_DAYS, startDate: "2027-01-01", endDate: "2027-01-03" };
+    await expect(service.draftLeave(company.aina, newYearsDay)).rejects.toMatchObject({
+      code: "invalid_input",
+      message: expect.stringContaining("New Year's Day (2027-01-01)"),
+    });
+  });
+
+  it("refuses to submit a draft when the working days in it have changed", async () => {
+    const { aina } = company;
+    const newYear: LeaveInput = { ...THREE_DAYS, startDate: "2027-02-05", endDate: "2027-02-09" };
+    const draft = await service.draftLeave(aina, newYear);
+    await testDb.db
+      .prepare("UPDATE employees SET state = 'Kedah' WHERE id = ?")
+      .bind(aina.employeeId)
+      .run();
+    await expect(service.submit(aina, draft.id, 1)).rejects.toMatchObject({
+      code: "invalid_input",
+      message: expect.stringMatching(/says 2 working days, but its dates now have 1,/),
+    });
+    const edited = await service.editLeave(aina, draft.id, 1, newYear);
+    expect(await service.submit(aina, draft.id, edited.version)).toMatchObject({ days: 1 });
+  });
+
+  it("saves the holidays again when a draft is submitted with the same working days", async () => {
+    const { aina } = company;
+    const newYear: LeaveInput = { ...THREE_DAYS, startDate: "2027-02-05", endDate: "2027-02-09" };
+    const draft = await service.draftLeave(company.ainaAgent, newYear);
+    // A draft from before Lulus looked up holidays has none saved.
+    await testDb.db
+      .prepare("UPDATE leave_details SET holidays = NULL WHERE request_id = ?")
+      .bind(draft.id)
+      .run();
+    const holidays = [{ date: "2027-02-08", name: "Replacement for Chinese New Year, second day" }];
+    expect(await service.submit(aina, draft.id, 1)).toMatchObject({
+      status: "submitted",
+      days: 2,
+      holidays,
+      // The note wasn't edited, so it's still labelled as the agent's.
+      noteChannel: "agent",
+    });
+    const history = await service.history(aina, draft.id);
+    expect(history.at(-1)).toMatchObject({ action: "submit", snapshot: { holidays } });
+  });
+
+  it("says when it has no list of holidays for the year", async () => {
+    const newYearsDay = { ...THREE_DAYS, startDate: "2029-01-01", endDate: "2029-01-01" };
+    expect(await service.draftLeave(company.aina, newYearsDay)).toMatchObject({
+      days: 1,
+      holidays: null,
     });
   });
 

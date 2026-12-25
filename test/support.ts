@@ -42,6 +42,7 @@ export interface TestCompany {
   readonly aina: Actor;
   /** The same person, through an agent. */
   readonly ainaAgent: Actor;
+  /** Works in Kelantan, where the weekend is Friday and Saturday. Everyone else is in Kuala Lumpur. */
   readonly bala: Actor;
   /** Managers. */
   readonly mei: Actor;
@@ -56,20 +57,21 @@ export async function addCompany(
   const companyId = crypto.randomUUID();
   const people = [
     { name: "Aina", role: "employee", start: "2024-03-01" },
-    { name: "Bala", role: "employee", start: "2026-06-15" },
+    { name: "Bala", role: "employee", start: "2026-06-15", state: "Kelantan" },
     { name: "Mei", role: "manager", start: "2020-01-01" },
     { name: "Omar", role: "manager", start: "2019-05-01" },
-  ].map((person) => ({ ...person, id: crypto.randomUUID() }));
+  ].map((person) => ({ state: "Kuala Lumpur", ...person, id: crypto.randomUUID() }));
   await db.batch([
     db
       .prepare("INSERT INTO companies (id, name, created_at, expires_at) VALUES (?, ?, ?, ?)")
       .bind(companyId, "Kedai Contoh", NOW.toISOString(), expiresAt),
-    ...people.map(({ id, name, role, start }) =>
+    ...people.map(({ id, name, role, start, state }) =>
       db
         .prepare(
-          "INSERT INTO employees (id, company_id, name, role, employment_start) VALUES (?, ?, ?, ?, ?)",
+          `INSERT INTO employees (id, company_id, name, role, employment_start, state)
+           VALUES (?, ?, ?, ?, ?, ?)`,
         )
-        .bind(id, companyId, name, role, start),
+        .bind(id, companyId, name, role, start, state),
     ),
   ]);
   const actor = (name: string, channel: Actor["channel"] = "browser"): Actor => {
@@ -87,7 +89,7 @@ export async function addCompany(
   };
 }
 
-/** Monday to Wednesday, 3 working days. */
+/** Monday to Wednesday, 3 working days with no public holiday. */
 export const THREE_DAYS: LeaveInput = {
   leaveType: "annual",
   startDate: "2027-01-04",

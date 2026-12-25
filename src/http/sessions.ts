@@ -1,5 +1,6 @@
 import type { D1Database } from "@cloudflare/workers-types";
 import type { Actor } from "../core/requests.ts";
+import type { State } from "../core/states.ts";
 import { randomToken, sha256 } from "./crypto.ts";
 
 /** `__Host-` makes browsers insist on Secure, Path=/ and no Domain, so no other site can set it. */
@@ -14,6 +15,8 @@ export interface Session {
   readonly name: string;
   readonly role: "employee" | "manager";
   readonly companyName: string;
+  /** Where they work. */
+  readonly state: State;
   /** When this demo company is deleted, or null for a company that isn't a demo. */
   readonly demoEndsAt: string | null;
 }
@@ -46,8 +49,8 @@ export async function readSession(
   if (!token) return undefined;
   const row = await db
     .prepare(
-      `SELECT e.id AS employeeId, e.company_id AS companyId, e.name, e.role, c.name AS companyName,
-         c.expires_at AS demoEndsAt
+      `SELECT e.id AS employeeId, e.company_id AS companyId, e.name, e.role, e.state,
+         c.name AS companyName, c.expires_at AS demoEndsAt
        FROM sessions s
        JOIN employees e ON e.id = s.employee_id
        JOIN companies c ON c.id = e.company_id

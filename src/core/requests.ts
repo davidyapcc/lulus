@@ -2,11 +2,13 @@
 // neither can skip a rule. See docs/adr/0001-approval-boundary.md.
 import type { D1Database, D1PreparedStatement } from "@cloudflare/workers-types";
 import { claimProblem, EXPENSE_CATEGORIES, type ExpenseCategory } from "./claim-policy.ts";
-import { malaysiaDateOf, parseDate, workingDays, yearOf } from "./dates.ts";
+import { malaysiaDateOf, parseDate, yearOf } from "./dates.ts";
 import { RequestError } from "./errors.ts";
+import { type LeaveDays, leaveDays } from "./holidays.ts";
 import { entitledDays, LEAVE_TYPES, type LeaveType } from "./leave-policy.ts";
 import { parseRinggit, ringgitOf } from "./money.ts";
 import { parseNote } from "./note.ts";
+import type { State } from "./states.ts";
 
 /** How a change arrived: through an agent's MCP token, or from a person signed in to the web app. */
 export type Channel = "agent" | "browser";
@@ -37,13 +39,12 @@ export interface ClaimInput {
   readonly note: string;
 }
 
-interface LeaveDetails {
+/** The days and holidays are worked out by the server when the request is saved. */
+interface LeaveDetails extends LeaveDays {
   readonly kind: "leave";
   readonly leaveType: LeaveType;
   readonly startDate: string;
   readonly endDate: string;
-  /** Working days, counted by the server. */
-  readonly days: number;
 }
 
 interface ClaimDetails {
@@ -101,6 +102,8 @@ export type Decision =
 interface Employee {
   readonly role: "employee" | "manager";
   readonly employmentStart: string;
+  /** Where they work. */
+  readonly state: State;
 }
 
 interface Change {
@@ -108,7 +111,7 @@ interface Change {
   readonly toStatus: RequestStatus;
   readonly reason?: string;
   readonly decidedBy?: string;
-  /** New content, when the change is an edit. */
+  /** New content, when the change is an edit, or submits leave with its holidays looked up again. */
   readonly content?: Content;
   /** An extra condition the database checks in the same statement as the write. */
   readonly guard?: { readonly sql: string; readonly params: readonly (string | number)[] };
@@ -126,7 +129,7 @@ export const MAX_DRAFTS = 50;
 const DETAILS = `
   CASE WHEN c.request_id IS NULL
     THEN json_object('kind', 'leave', 'leaveType', l.leave_type, 'startDate', l.start_date,
-      'endDate', l.end_date, 'days', l.days)
+      'endDate', l.end_date, 'days', l.days, 'holidays', json(l.holidays))
     ELSE json_object('kind', 'claim', 'category', c.category, 'spentOn', c.spent_on,
       'amountSen', c.amount_sen)
   END`;
@@ -327,14 +330,22 @@ export class RequestService {
       this.#parseClaim(employee, { ...request, amount: ringgitOf(request.amountSen) });
       return this.#change(actor, request, { action: "submit", toStatus: "submitted" });
     }
-    this.#parseLeave(employee, request);
     const { leaveType, startDate, endDate, days } = request;
+    const content = this.#parseLeave(employee, request);
+    if (content.days !== days) {
+      throw new RequestError(
+        "invalid_input",
+        `This draft says ${days} working days, but its dates now have ${content.days}, because the public holidays have changed. Edit and save it, then submit it.`,
+      );
+    }
     const year = yearOf(startDate);
     const entitled = entitledDays(leaveType, employee.employmentStart, year);
     // Checked inside the write, so two requests submitted at once can't both take the last days.
     return this.#change(actor, request, {
       action: "submit",
       toStatus: "submitted",
+      // The same number of days can come from other holidays, or from a list that is new.
+      content,
       guard: {
         sql: `NOT EXISTS (${OVERLAPPING_LEAVE}) AND (${USED_DAYS}) + ? <= ?`,
         params: [
@@ -434,10 +445,17 @@ export class RequestService {
     return content.kind === "leave"
       ? this.#db
           .prepare(
-            `INSERT INTO leave_details (request_id, leave_type, start_date, end_date, days)
-             VALUES (?, ?, ?, ?, ?)`,
+            `INSERT INTO leave_details (request_id, leave_type, start_date, end_date, days, holidays)
+             VALUES (?, ?, ?, ?, ?, ?)`,
           )
-          .bind(id, content.leaveType, content.startDate, content.endDate, content.days)
+          .bind(
+            id,
+            content.leaveType,
+            content.startDate,
+            content.endDate,
+            content.days,
+            holidaysJson(content),
+          )
       : this.#db
           .prepare(
             `INSERT INTO claim_details (request_id, category, spent_on, amount_sen)
@@ -452,10 +470,19 @@ export class RequestService {
     return content.kind === "leave"
       ? this.#db
           .prepare(
-            `UPDATE leave_details SET leave_type = ?, start_date = ?, end_date = ?, days = ?
+            `UPDATE leave_details
+             SET leave_type = ?, start_date = ?, end_date = ?, days = ?, holidays = ?
              WHERE ${where}`,
           )
-          .bind(content.leaveType, content.startDate, content.endDate, content.days, id, eventId)
+          .bind(
+            content.leaveType,
+            content.startDate,
+            content.endDate,
+            content.days,
+            holidaysJson(content),
+            id,
+            eventId,
+          )
       : this.#db
           .prepare(
             `UPDATE claim_details SET category = ?, spent_on = ?, amount_sen = ? WHERE ${where}`,
@@ -523,12 +550,18 @@ export class RequestService {
     const today = malaysiaDateOf(this.#now());
     const problem = leaveDateProblem(input.leaveType, startDate, endDate, employee, today);
     if (problem) throw new RequestError("invalid_input", problem);
-    const days = workingDays(startDate, endDate);
+    const { days, holidays } = leaveDays(employee.state, startDate, endDate);
     if (days === 0) {
-      throw new RequestError("invalid_input", "Those dates are all on a weekend.");
+      const names = holidays?.map(({ date, name }) => `${name} (${date})`).join(", ");
+      throw new RequestError(
+        "invalid_input",
+        names
+          ? `Those dates have no working days, so they need no leave. Public holidays: ${names}.`
+          : "Those dates are all on a weekend, so they need no leave.",
+      );
     }
     const note = parseNote(input.note ?? "", "The note");
-    return { kind: "leave", leaveType: input.leaveType, startDate, endDate, days, note };
+    return { kind: "leave", leaveType: input.leaveType, startDate, endDate, days, holidays, note };
   }
 
   #parseClaim(employee: Employee, input: ClaimInput): Content & ClaimDetails {
@@ -552,7 +585,8 @@ export class RequestService {
   async #employee(actor: Actor): Promise<Employee> {
     const employee = await this.#db
       .prepare(
-        "SELECT role, employment_start AS employmentStart FROM employees WHERE id = ? AND company_id = ?",
+        `SELECT role, employment_start AS employmentStart, state FROM employees
+         WHERE id = ? AND company_id = ?`,
       )
       .bind(actor.employeeId, actor.companyId)
       .first<Employee>();
@@ -601,6 +635,10 @@ export class RequestService {
     requireCurrent(request, version, from);
     return request;
   }
+}
+
+function holidaysJson({ holidays }: LeaveDetails): string | null {
+  return holidays && JSON.stringify(holidays);
 }
 
 function requireBrowser(actor: Actor): void {

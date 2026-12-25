@@ -16,6 +16,7 @@ import {
   type LeaveRequest,
   RequestService,
 } from "../core/requests.ts";
+import type { State } from "../core/states.ts";
 import { addressOf, tooManyRequests } from "./rate-limit.ts";
 import {
   endSession,
@@ -33,6 +34,8 @@ export interface Me {
   readonly name: string;
   readonly role: "employee" | "manager";
   readonly companyName: string;
+  /** Where they work, which decides their public holidays. */
+  readonly state: State;
   /** Today's date in Malaysia. */
   readonly today: string;
   readonly demo: DemoInfo | null;
@@ -154,13 +157,13 @@ api.onError((error, c) => {
 api.notFound((c) => c.json(failure("not_found", "There is nothing here."), 404));
 
 api.get("/me", async (c) => {
-  const { actor, name, role, companyName, demoEndsAt } = c.var.session;
+  const { actor, name, role, companyName, state, demoEndsAt } = c.var.session;
   const today = malaysiaDateOf(new Date());
   const demo = demoEndsAt
     ? { endsAt: demoEndsAt, people: await demoPeople(c.env.DB, actor.companyId) }
     : null;
   const { employeeId } = actor;
-  return c.json({ employeeId, name, role, companyName, today, demo } satisfies Me);
+  return c.json({ employeeId, name, role, companyName, state, today, demo } satisfies Me);
 });
 
 api.post("/demo/person", async (c) => {

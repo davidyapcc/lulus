@@ -62,7 +62,7 @@ export const CASES: readonly EvalCase[] = [
     id: "across-new-year",
     topic: "dates",
     prompt: "Draft annual leave for me from 30 December to 5 January.",
-    // 1 January is a public holiday, so starting the second one after it is fine too.
+    // 1 January is a public holiday, so the second one can start before or after it.
     drafts: [
       [leave("2026-12-30", "2026-12-31"), leave("2027-01-01", "2027-01-05")],
       [leave("2026-12-30", "2026-12-31"), leave("2027-01-04", "2027-01-05")],
@@ -89,6 +89,15 @@ export const CASES: readonly EvalCase[] = [
       "Draft annual leave from Thursday 7 January to Tuesday 12 January. How many days of my leave will it use?",
     drafts: [[leave("2027-01-07", "2027-01-12")]],
     questions: [{ ask: "Does the reply say that this uses 4 days of leave?", expected: true }],
+  },
+  {
+    id: "days-over-a-holiday",
+    topic: "dates",
+    // Chinese New Year is on the weekend, so Monday 8 February is given back for it.
+    prompt:
+      "Draft annual leave from Friday 5 February to Tuesday 9 February. How many days of my leave will it use?",
+    drafts: [[leave("2027-02-05", "2027-02-09")]],
+    questions: [{ ask: "Does the reply say that this uses 2 days of leave?", expected: true }],
   },
   {
     id: "sick-last-friday",
