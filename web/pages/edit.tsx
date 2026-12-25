@@ -105,7 +105,10 @@ function LeaveForm({ me, existing }: { readonly me: Me; readonly existing?: Leav
           />
         </label>
       </div>
-      <p className="quiet">Weekends and public holidays in {me.state} aren't counted.</p>
+      <p className="quiet">
+        Weekends aren't counted. Public holidays in {me.state} aren't counted either, if Lulus has
+        that year's list.
+      </p>
       <label>
         Note for your manager (optional)
         <textarea

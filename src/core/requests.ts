@@ -111,7 +111,7 @@ interface Change {
   readonly toStatus: RequestStatus;
   readonly reason?: string;
   readonly decidedBy?: string;
-  /** New content, when the change is an edit. */
+  /** New content, when the change is an edit, or submits leave with its holidays looked up again. */
   readonly content?: Content;
   /** An extra condition the database checks in the same statement as the write. */
   readonly guard?: { readonly sql: string; readonly params: readonly (string | number)[] };
@@ -331,11 +331,11 @@ export class RequestService {
       return this.#change(actor, request, { action: "submit", toStatus: "submitted" });
     }
     const { leaveType, startDate, endDate, days } = request;
-    const recounted = this.#parseLeave(employee, request).days;
-    if (recounted !== days) {
+    const content = this.#parseLeave(employee, request);
+    if (content.days !== days) {
       throw new RequestError(
         "invalid_input",
-        `This draft says ${days} working days, but its dates now have ${recounted}, because the public holidays have changed. Edit and save it, then submit it.`,
+        `This draft says ${days} working days, but its dates now have ${content.days}, because the public holidays have changed. Edit and save it, then submit it.`,
       );
     }
     const year = yearOf(startDate);
@@ -344,6 +344,8 @@ export class RequestService {
     return this.#change(actor, request, {
       action: "submit",
       toStatus: "submitted",
+      // The same number of days can come from other holidays, or from a list that is new.
+      content,
       guard: {
         sql: `NOT EXISTS (${OVERLAPPING_LEAVE}) AND (${USED_DAYS}) + ? <= ?`,
         params: [

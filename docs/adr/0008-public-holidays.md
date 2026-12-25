@@ -13,7 +13,7 @@ Section 60D of the Employment Act 1955 gives an employee another paid day when a
 - **Replacements are worked out, not listed,** because the official lists leave them out. A holiday on the rest day, or on the same day as another holiday, moves to the next working day that isn't already a holiday. The results for 2027 match two published payroll calendars.
 - **The weekend is Friday and Saturday in Kedah, Kelantan and Terengganu.** The rest day is Friday in Kedah and Saturday in the other two. The Holidays Act 1951 doesn't name the states, and not every source agrees on these two. This follows [the calendars that show the 2026 replacements](https://holidaycuti.my/ms).
 - **A request keeps the holidays that were left out,** so a manager sees why five days cost three, and the log still says so if a list changes later.
-- **A draft is counted again when it's submitted.** If the number has changed, it's refused and the person saves it again. Nobody submits a number they didn't see. Leave that is already submitted or approved keeps its days.
+- **A draft is counted again when it's submitted.** If the number has changed, it's refused and the person saves it again. Nobody submits a number they didn't see. If the number is the same, the holidays are saved as they are now, so the request never names a list that is out of date. Leave that is already submitted or approved keeps its days.
 - **In a year with no list, holidays count as leave days, and Lulus says it didn't check.** Refusing the leave would stop the demo from starting near the end of 2027 if nobody had added 2028.
 
 ## Not covered

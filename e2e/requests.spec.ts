@@ -72,7 +72,9 @@ test("a public holiday isn't counted, and the page names it", async ({ browser }
   await aina.getByRole("radio", { name: "Sick leave" }).check();
   await aina.getByLabel("First day").fill("2026-08-31");
   await aina.getByLabel("Last day").fill("2026-09-01");
-  await expect(aina.getByText("public holidays in Kuala Lumpur aren't counted")).toBeVisible();
+  await expect(
+    aina.getByText("Public holidays in Kuala Lumpur aren't counted either"),
+  ).toBeVisible();
   await aina.getByRole("button", { name: "Save draft" }).click();
   await expect(aina.getByRole("heading", { name: "Sick leave, 1 day" })).toBeVisible();
   await expect(aina.getByText("Mon, 31 Aug 2026: National Day")).toBeVisible();
